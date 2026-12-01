@@ -1,0 +1,18 @@
+# هیچ داده، راز یا فایل حجیم در مخزن نیست
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules/
+dist/
+build/
+out/
+coverage/
+.pytest_cache/
+__pycache__/
+.DS_Store
+# خروجی‌های موقت ابزارها و اسناد مشتق‌شده
+*.log
+/google_drive/
+/tmp/
