@@ -1,10 +1,9 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import { ENV, type Env } from '../../config/env.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { EMBEDDING_DIMENSIONS } from '../../db/schema/_common.js';
 import { articleChunks, clinicalArticles } from '../../db/schema/index.js';
 import { JobsService, QUEUES } from '../jobs/jobs.service.js';
+import { EMBEDDER, type EmbeddingProvider } from './embedding.js';
 import { htmlToText, type ArticleSection } from './search-text.js';
 
 export interface Chunk {
@@ -44,32 +43,6 @@ export function chunkArticle(title: string, sections: ArticleSection[], maxChars
   return chunks;
 }
 
-/** OpenAI-compatible `/v1/embeddings` client (e.g. a local bge-m3 server on CPU). */
-export interface EmbeddingProvider {
-  embed(texts: string[]): Promise<number[][]>;
-}
-
-export class HttpEmbeddingProvider implements EmbeddingProvider {
-  constructor(
-    private readonly baseUrl: string,
-    private readonly model: string,
-  ) {}
-
-  async embed(texts: string[]): Promise<number[][]> {
-    const res = await fetch(`${this.baseUrl.replace(/\/$/, '')}/v1/embeddings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: this.model, input: texts }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) throw new Error(`embedding server returned ${res.status}`);
-    const body = (await res.json()) as { data: { embedding: number[]; index: number }[] };
-    const out = body.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
-    if (out.some((v) => v.length !== EMBEDDING_DIMENSIONS)) throw new Error(`expected ${EMBEDDING_DIMENSIONS}-dim vectors`);
-    return out;
-  }
-}
-
 /** Rebuilds the chunks (and vectors, when an embedding server is configured) of one article. */
 @Injectable()
 export class ArticleIndexer implements OnModuleInit {
@@ -79,9 +52,9 @@ export class ArticleIndexer implements OnModuleInit {
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly jobs: JobsService,
-    @Inject(ENV) env: Env,
+    @Inject(EMBEDDER) embedder: EmbeddingProvider | null,
   ) {
-    this.embedder = env.EMBEDDING_URL ? new HttpEmbeddingProvider(env.EMBEDDING_URL, env.EMBEDDING_MODEL) : null;
+    this.embedder = embedder;
   }
 
   onModuleInit() {

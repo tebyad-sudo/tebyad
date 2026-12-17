@@ -11,6 +11,9 @@ export function SiteHeader() {
         <Link href="/clinical" className="text-sm text-muted hover:text-foreground">
           دستیار بالینی
         </Link>
+        <Link href="/assistant" className="text-sm text-muted hover:text-foreground">
+          دستیار هوشمند
+        </Link>
         <Link href="/exams" className="text-sm text-muted hover:text-foreground">
           آزمون
         </Link>

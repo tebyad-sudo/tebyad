@@ -5,11 +5,12 @@ import { AdminClinicalService } from './admin-clinical.service.js';
 import { ArticleIndexer } from './article-indexer.js';
 import { ClinicalController } from './clinical.controller.js';
 import { ClinicalService } from './clinical.service.js';
+import { embeddingProviders, QUERY_EMBEDDER } from './embedding.js';
 
 @Module({
   imports: [UsersModule],
   controllers: [ClinicalController, AdminClinicalController],
-  providers: [ClinicalService, AdminClinicalService, ArticleIndexer],
-  exports: [ClinicalService, ArticleIndexer],
+  providers: [ClinicalService, AdminClinicalService, ArticleIndexer, ...embeddingProviders],
+  exports: [ClinicalService, ArticleIndexer, QUERY_EMBEDDER],
 })
 export class ClinicalModule {}

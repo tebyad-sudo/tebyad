@@ -29,6 +29,18 @@ const envSchema = z.object({
   /** OpenAI-compatible embedding server (bge-m3, 1024 dims). Empty = keyword search only. */
   EMBEDDING_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
   EMBEDDING_MODEL: z.string().default('bge-m3'),
+  /**
+   * AI assistant LLM (architecture rows 7 and 9, provider open: Q-032). Any OpenAI-compatible
+   * `/v1/chat/completions` server. Empty LLM_BASE_URL = assistant off (503 ASSISTANT_DISABLED).
+   */
+  LLM_BASE_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
+  LLM_API_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
+  LLM_MODEL: z.string().default('gpt-4o-mini'),
+  LLM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
+  /** Questions per user per Tehran calendar day (Q-012 open). */
+  ASSISTANT_DAILY_LIMIT: z.coerce.number().int().min(1).default(20),
+  /** Passages sent to the LLM per question (cost vs. recall). */
+  ASSISTANT_MAX_PASSAGES: z.coerce.number().int().min(1).max(20).default(6),
   /** Below this many answers a question shows "not enough data" instead of % correct (DEC-030, open Q). */
   EXAM_STATS_MIN_ANSWERS: z.coerce.number().int().min(1).default(20),
   /** See modules/jobs/jobs.service.ts */
