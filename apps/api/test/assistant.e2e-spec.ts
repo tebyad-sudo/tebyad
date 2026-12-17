@@ -15,7 +15,7 @@ import { bearer, createTestApp, fakeMobile, login, loginAsAdmin } from './helper
  */
 const SYNONYMS: Record<string, string> = { پرفشاری: 'هایپرتانسیون', هایپرتانسیون: 'هایپرتانسیون' };
 function fakeEmbed(text: string): number[] {
-  const v = new Array<number>(1024).fill(0);
+  const v: number[] = Array.from({ length: 1024 }, () => 0);
   for (const raw of normalizePersian(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
     const w = SYNONYMS[raw] ?? raw;
     let h = 0;

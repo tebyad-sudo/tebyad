@@ -9,6 +9,7 @@ import type { Pool } from 'pg';
 import { AuditModule } from './modules/audit/audit.service.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AssistantModule } from './modules/assistant/assistant.module.js';
+import { CalculatorsModule } from './modules/calculators/calculators.module.js';
 import { JobsModule } from './modules/jobs/jobs.service.js';
 import { AuthGuard } from './modules/auth/auth.guard.js';
 import { AuthModule } from './modules/auth/auth.module.js';
@@ -58,6 +59,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     MaintenanceModule,
     AdminModule,
     AssistantModule,
+    CalculatorsModule,
   ],
   providers: [
     // Order matters: rate limit -> authentication -> role check.

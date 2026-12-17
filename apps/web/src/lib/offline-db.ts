@@ -1,7 +1,7 @@
 "use client";
 
 import Dexie, { type EntityTable } from "dexie";
-import { normalizePersian } from "@tebyad/shared";
+import { type CalculatorDefinition, normalizePersian } from "@tebyad/shared";
 import { api, ApiError, type CategoryNode } from "./api";
 
 /**
@@ -112,6 +112,7 @@ export async function syncOffline(onProgress?: (done: number) => void): Promise<
     throw e;
   }
   const categories = await api<CategoryNode[]>("/clinical/categories");
+  const calculators = await api<OfflineCalculator[]>("/calculators").catch(() => [] as OfflineCalculator[]);
   // Only after every page arrived: an interrupted sync repeats from the same `since`.
   await d.meta.bulkPut([
     { key: "nextSince", value: first!.nextSince },
@@ -119,6 +120,7 @@ export async function syncOffline(onProgress?: (done: number) => void): Promise<
     { key: "offlineMaxDays", value: first!.offlineMaxDays },
     { key: "lastSyncAt", value: new Date().toISOString() },
     { key: "categories", value: categories },
+    { key: "calculators", value: calculators },
   ]);
   return { updated, removed };
 }
@@ -129,6 +131,21 @@ export async function clearOffline(): Promise<void> {
     await d.articles.clear();
     await d.meta.clear();
   });
+}
+
+export interface OfflineCalculator {
+  id: string;
+  slug: string;
+  title: string;
+  definition: CalculatorDefinition;
+}
+
+/** Calculators run fully on the device (formula engine in @tebyad/shared). */
+export const offlineCalculators = async () => (await getMeta<OfflineCalculator[]>("calculators")) ?? [];
+
+/** Keeps the latest calculator list for offline use (called by the calculators page when online). */
+export async function rememberCalculators(list: OfflineCalculator[]) {
+  await getDb().meta.put({ key: "calculators", value: list });
 }
 
 export const offlineCategories = async () => (await getMeta<CategoryNode[]>("categories")) ?? [];

@@ -9,6 +9,8 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import {
   offlineArticle,
   offlineArticlesIn,
+  type OfflineCalculator,
+  offlineCalculators,
   offlineCategories,
   type OfflineArticle,
   offlineStatus,
@@ -18,6 +20,7 @@ import {
 } from "@/lib/offline-db";
 import { toApiError } from "@/lib/use-api";
 import { Button, Card, ErrorText, Html, Input, Loading } from "@/components/ui";
+import { CalculatorForm } from "@/components/calculator-form";
 
 const LOCK_TEXT: Record<NonNullable<OfflineStatus["lock"]>, string> = {
   never_synced: "هنوز مطلبی روی این دستگاه ذخیره نشده است. با اتصال به اینترنت، دکمه «دریافت مطالب» را بزنید.",
@@ -87,10 +90,13 @@ export function OfflineLibrary() {
   const [results, setResults] = useState<OfflineArticle[] | null>(null);
   const [cats, setCats] = useState<CategoryNode[]>([]);
   const [online, setOnline] = useState(true);
+  const [calcs, setCalcs] = useState<OfflineCalculator[]>([]);
+  const [calc, setCalc] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setStatus(await offlineStatus());
     setCats(await offlineCategories());
+    setCalcs(await offlineCalculators());
   }, []);
 
   useEffect(() => {
@@ -100,6 +106,7 @@ export function OfflineLibrary() {
     window.addEventListener("offline", update);
     void offlineStatus().then(setStatus);
     void offlineCategories().then(setCats);
+    void offlineCalculators().then(setCalcs);
     return () => {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
@@ -162,6 +169,23 @@ export function OfflineLibrary() {
               </ul>
             )}
           </Card>
+          {calcs.length > 0 && (
+            <Card className="space-y-2">
+              <h2 className="font-bold">ماشین‌حساب‌ها</h2>
+              <div className="flex flex-wrap gap-2">
+                {calcs.map((c) => (
+                  <button key={c.id} onClick={() => setCalc(c.slug)} className="rounded-xl border border-border px-3 py-1.5 text-sm">
+                    {c.title}
+                  </button>
+                ))}
+              </div>
+            </Card>
+          )}
+          {calcs
+            .filter((c) => c.slug === calc)
+            .map((c) => (
+              <CalculatorForm key={c.slug} title={c.title} definition={c.definition} />
+            ))}
           <Card>
             <h2 className="mb-2 font-bold">دسته‌ها</h2>
             <CategoryList

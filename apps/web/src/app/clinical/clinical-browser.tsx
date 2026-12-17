@@ -9,6 +9,29 @@ function flatten(nodes: CategoryNode[], depth = 0): { node: CategoryNode; depth:
   return nodes.flatMap((n) => [{ node: n, depth }, ...flatten(n.children, depth + 1)]);
 }
 
+/** The user's saved articles (hidden when logged out or empty). */
+function Bookmarks() {
+  const [list, setList] = useState<{ articleId: string; title: string }[]>([]);
+  useEffect(() => {
+    api<{ articleId: string; title: string }[]>("/me/bookmarks").then(setList, () => setList([]));
+  }, []);
+  if (list.length === 0) return null;
+  return (
+    <Card>
+      <h2 className="mb-2 font-bold">نشان‌شده‌ها</h2>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {list.map((b) => (
+          <li key={b.articleId}>
+            <Link href={`/clinical/${b.articleId}`} className="text-brand">
+              {b.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 /** Category tree + search, global or inside one category (DEC-020, DEC-021). */
 export function ClinicalBrowser() {
   const [categories, setCategories] = useState<CategoryNode[]>([]);
@@ -43,6 +66,12 @@ export function ClinicalBrowser() {
   return (
     <div className="space-y-5">
       <h1 className="text-xl font-bold">دستیار بالینی</h1>
+      <nav className="flex flex-wrap gap-3 text-sm">
+        <Link href="/assistant" className="text-brand">دستیار هوشمند</Link>
+        <Link href="/calculators" className="text-brand">ماشین‌حساب‌ها</Link>
+        <Link href="/offline" className="text-brand">کتابخانه آفلاین</Link>
+      </nav>
+      <Bookmarks />
       <form onSubmit={search} className="flex flex-col gap-2 sm:flex-row">
         <input
           className="flex-1 rounded-xl border border-border bg-surface px-3 py-2.5 outline-none focus:border-brand"
