@@ -20,6 +20,8 @@ export default defineConfig({
       OTP_MAX_PER_HOUR: '1000',
       RATE_LIMIT_PER_MINUTE: '100000',
       JOBS_MODE: 'off',
+      PROFILE_GIFT_RIAL: '500000',
+      WEB_ORIGIN: 'http://localhost:3000',
       STORAGE_DIR: join(tmpdir(), `tebyad-e2e-storage-${process.pid}`),
     },
   },

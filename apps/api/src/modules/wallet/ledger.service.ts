@@ -4,7 +4,7 @@ import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { ledgerAccounts, ledgerEntries, ledgerTransactions } from '../../db/schema/index.js';
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type SystemAccountType = Exclude<(typeof ledgerAccounts.$inferInsert)['type'], 'user_wallet'>;
 type TxKind = (typeof ledgerTransactions.$inferInsert)['kind'];
 
@@ -29,6 +29,11 @@ export interface PostingLine {
 @Injectable()
 export class LedgerService {
   constructor(@InjectDb() private readonly db: Db) {}
+
+  /** Runs inside the caller's transaction when given, so ledger + business rows commit together. */
+  private inTx<T>(outer: Tx | undefined, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    return outer ? fn(outer) : this.db.transaction(fn);
+  }
 
   async userWalletAccountId(userId: string, tx: Tx | Db = this.db): Promise<string> {
     await tx.insert(ledgerAccounts).values({ type: 'user_wallet', userId }).onConflictDoNothing();
@@ -68,12 +73,12 @@ export class LedgerService {
     paymentId?: string;
     description?: string;
     createdBy?: string;
-  }): Promise<{ transactionId: string; duplicate: boolean }> {
+  }, outer?: Tx): Promise<{ transactionId: string; duplicate: boolean }> {
     const sum = input.lines.reduce((s, l) => s + l.amountRial, 0n);
     if (input.lines.length < 2 || sum !== 0n || input.lines.some((l) => l.amountRial === 0n)) {
       throw new Error('Unbalanced ledger posting');
     }
-    return this.db.transaction(async (tx) => {
+    return this.inTx(outer, async (tx) => {
       const [created] = await tx
         .insert(ledgerTransactions)
         .values({
@@ -105,9 +110,9 @@ export class LedgerService {
     kind: 'subscription_purchase' | 'course_purchase';
     idempotencyKey: string;
     paymentId?: string;
-  }) {
+  }, outer?: Tx) {
     if (input.amountRial <= 0n) throw new Error('amount must be positive');
-    return this.db.transaction(async (tx) => {
+    return this.inTx(outer, async (tx) => {
       const walletId = await this.userWalletAccountId(input.userId, tx);
       await tx.execute(sql`SELECT 1 FROM ${ledgerAccounts} WHERE ${ledgerAccounts.id} = ${walletId} FOR UPDATE`);
       const balance = await this.balanceRial(input.userId, tx);

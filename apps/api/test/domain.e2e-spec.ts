@@ -72,7 +72,8 @@ describe('Profile, clinical search, plans and wallet ledger', () => {
 
   it('lists active plans with their price as a string', async () => {
     const res = await request(app.getHttpServer()).get('/api/plans').expect(200);
-    expect(res.body.map((p: { code: string }) => p.code)).toEqual(['monthly', 'quarterly', 'yearly']);
+    // other suites may add plans to the shared test database
+    expect(res.body.map((p: { code: string }) => p.code)).toEqual(expect.arrayContaining(['monthly', 'quarterly', 'yearly']));
     expect(typeof res.body[0].priceRial).toBe('string');
   });
 
@@ -85,6 +86,8 @@ describe('Profile, clinical search, plans and wallet ledger', () => {
     });
 
     it('top-up and spend keep a correct balance; posting is idempotent', async () => {
+      // This user completed the profile above: PROFILE_GIFT_RIAL (500000 in e2e config) was credited once.
+      expect(await ledger.balanceRial(userId)).toBe(500_000n);
       const wallet = await ledger.userWalletAccountId(userId);
       const gateway = await ledger.systemAccountId('gateway_clearing');
       const lines = [
@@ -94,7 +97,7 @@ describe('Profile, clinical search, plans and wallet ledger', () => {
       const first = await ledger.post({ kind: 'wallet_topup', idempotencyKey: `topup-${userId}`, lines });
       const again = await ledger.post({ kind: 'wallet_topup', idempotencyKey: `topup-${userId}`, lines });
       expect(again).toEqual({ transactionId: first.transactionId, duplicate: true });
-      expect(await ledger.balanceRial(userId)).toBe(500_000n);
+      expect(await ledger.balanceRial(userId)).toBe(1_000_000n);
 
       await ledger.spend({
         userId,
@@ -103,12 +106,12 @@ describe('Profile, clinical search, plans and wallet ledger', () => {
         kind: 'subscription_purchase',
         idempotencyKey: `spend-${userId}`,
       });
-      expect(await ledger.balanceRial(userId)).toBe(300_000n);
+      expect(await ledger.balanceRial(userId)).toBe(800_000n);
 
       await expect(
         ledger.spend({
           userId,
-          amountRial: 999_999n,
+          amountRial: 999_999_999n,
           revenueAccount: 'subscription_revenue',
           kind: 'subscription_purchase',
           idempotencyKey: `spend2-${userId}`,
@@ -116,7 +119,7 @@ describe('Profile, clinical search, plans and wallet ledger', () => {
       ).rejects.toMatchObject({ response: { code: 'WALLET_INSUFFICIENT' } });
 
       const res = await request(app.getHttpServer()).get('/api/me/wallet').set(auth()).expect(200);
-      expect(res.body.balanceRial).toBe('300000');
+      expect(res.body.balanceRial).toBe('800000');
     });
 
     it('database rejects unbalanced transactions and edits', async () => {

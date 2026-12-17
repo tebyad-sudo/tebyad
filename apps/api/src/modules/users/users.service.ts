@@ -1,9 +1,10 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { ENV, type Env } from '../../config/env.js';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { legacyUsers, subscriptionPeriods, users } from '../../db/schema/index.js';
+import { LedgerService } from '../wallet/ledger.service.js';
 import type { UpdateProfileDto } from './users.schemas.js';
 
 export type UserRow = typeof users.$inferSelect;
@@ -13,6 +14,7 @@ export class UsersService {
   constructor(
     @InjectDb() private readonly db: Db,
     @Inject(ENV) private readonly env: Env,
+    private readonly ledger: LedgerService,
   ) {}
 
   /**
@@ -66,23 +68,23 @@ export class UsersService {
     };
   }
 
-  /** The active period that ends last, if any. */
+  /**
+   * Access now, with the end of the continuous run of periods (a paid period
+   * bought during the trial starts when the trial ends, so access is unbroken).
+   */
   async currentAccess(userId: string) {
     const now = new Date();
-    const [p] = await this.db
-      .select({ source: subscriptionPeriods.source, endsAt: subscriptionPeriods.endsAt })
+    const periods = await this.db
+      .select({ source: subscriptionPeriods.source, startsAt: subscriptionPeriods.startsAt, endsAt: subscriptionPeriods.endsAt })
       .from(subscriptionPeriods)
-      .where(
-        and(
-          eq(subscriptionPeriods.userId, userId),
-          isNull(subscriptionPeriods.revokedAt),
-          lte(subscriptionPeriods.startsAt, now),
-          gt(subscriptionPeriods.endsAt, now),
-        ),
-      )
-      .orderBy(desc(subscriptionPeriods.endsAt))
-      .limit(1);
-    return p ? { active: true as const, source: p.source, endsAt: p.endsAt } : { active: false as const, source: null, endsAt: null };
+      .where(and(eq(subscriptionPeriods.userId, userId), isNull(subscriptionPeriods.revokedAt), gt(subscriptionPeriods.endsAt, now)))
+      .orderBy(asc(subscriptionPeriods.startsAt))
+      .limit(200);
+    const current = periods.filter((p) => p.startsAt <= now).sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime())[0];
+    if (!current) return { active: false as const, source: null, endsAt: null };
+    let endsAt = current.endsAt;
+    for (const p of periods) if (p.startsAt <= endsAt && p.endsAt > endsAt) endsAt = p.endsAt;
+    return { active: true as const, source: current.source, endsAt };
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
@@ -94,7 +96,27 @@ export class UsersService {
       .update(users)
       .set({ ...dto, profileCompletedAt: complete ? (before.profileCompletedAt ?? new Date()) : null })
       .where(eq(users.id, userId));
-    // TODO(TASK): profile-completion wallet gift (DEC-052) once the owner sets the amount.
+    // Profile-completion gift (DEC-052). Once per user: the ledger key makes it idempotent,
+    // so clearing and re-completing the profile never pays twice. Amount is open (Q): 0 = off.
+    if (complete && !before.profileCompletedAt && this.env.PROFILE_GIFT_RIAL > 0n) {
+      const amount = this.env.PROFILE_GIFT_RIAL;
+      await this.db.transaction(async (tx) => {
+        const expense = await this.ledger.systemAccountId('promotion_expense', tx);
+        const wallet = await this.ledger.userWalletAccountId(userId, tx);
+        await this.ledger.post(
+          {
+            kind: 'profile_gift',
+            idempotencyKey: `profile_gift:${userId}`,
+            description: 'هدیه تکمیل پروفایل',
+            lines: [
+              { accountId: expense, amountRial: amount },
+              { accountId: wallet, amountRial: -amount },
+            ],
+          },
+          tx,
+        );
+      });
+    }
     return this.getProfile(userId);
   }
 }

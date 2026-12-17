@@ -1,4 +1,5 @@
 import {
+  discountFor,
   evaluateCertificate,
   maskMobile,
   normalizeIranMobile,
@@ -170,5 +171,20 @@ describe('money', () => {
   it('converts toman to rial and formats', () => {
     expect(tomanToRial(1000)).toBe(10000n);
     expect(formatToman(10000n)).toContain('تومان');
+  });
+});
+
+describe('discountFor', () => {
+  it('percent rounds down', () => {
+    expect(discountFor(999n, { percentOff: 10, amountOffRial: null })).toBe(99n);
+    expect(discountFor(1_000_000n, { percentOff: 100, amountOffRial: null })).toBe(1_000_000n);
+  });
+  it('fixed amount is capped at the price', () => {
+    expect(discountFor(500n, { percentOff: null, amountOffRial: 200n })).toBe(200n);
+    expect(discountFor(500n, { percentOff: null, amountOffRial: 900n })).toBe(500n);
+  });
+  it('rejects invalid rules', () => {
+    expect(() => discountFor(500n, { percentOff: 0, amountOffRial: null })).toThrow(RangeError);
+    expect(() => discountFor(500n, { percentOff: null, amountOffRial: null })).toThrow(RangeError);
   });
 });

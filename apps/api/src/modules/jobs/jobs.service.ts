@@ -19,6 +19,7 @@ export const QUEUES = {
   videoTranscode: 'video-transcode',
   ledgerReconcile: 'ledger-reconcile',
   cleanup: 'cleanup',
+  paymentExpire: 'payment-expire',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

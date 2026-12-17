@@ -25,7 +25,7 @@ export async function buildApkg(opts: {
   const collection = db.export();
   db.close();
 
-  const files: Record<string, Uint8Array> = { 'collection.anki2': collection, ...(opts.extraFiles ?? {}) };
+  const files: Record<string, Uint8Array> = { 'collection.anki2': collection, ...opts.extraFiles };
   const mediaMap: Record<string, string> = {};
   Object.entries(opts.media ?? {}).forEach(([name, data], i) => {
     mediaMap[String(i)] = name;

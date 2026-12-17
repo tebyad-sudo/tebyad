@@ -37,6 +37,14 @@ const envSchema = z.object({
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   /** Root folder of LocalDiskStorage (uploaded media, flashcard images, certificates). */
   STORAGE_DIR: z.string().default('./data/storage'),
+  /** Payment gateway adapter (DEC-050, provider still open). "fake" is refused in production. */
+  PAYMENT_GATEWAY: z.enum(['fake']).default('fake'),
+  /** Unpaid gateway payments are cancelled after this many minutes (releases discount uses). */
+  PAYMENT_PENDING_TTL_MINUTES: z.coerce.number().int().positive().default(30),
+  WALLET_TOPUP_MIN_RIAL: z.coerce.bigint().positive().default(100_000n),
+  WALLET_TOPUP_MAX_RIAL: z.coerce.bigint().positive().default(500_000_000n),
+  /** Wallet gift for completing the profile (DEC-052). 0 = off until the owner sets the amount. */
+  PROFILE_GIFT_RIAL: z.coerce.bigint().nonnegative().default(0n),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -49,6 +57,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.SMS_PROVIDERS.split(',').includes('console')) {
     throw new Error('SMS_PROVIDERS must not include "console" in production');
+  }
+  if (parsed.data.NODE_ENV === 'production' && parsed.data.PAYMENT_GATEWAY === 'fake') {
+    throw new Error('PAYMENT_GATEWAY must not be "fake" in production');
   }
   return parsed.data;
 }
