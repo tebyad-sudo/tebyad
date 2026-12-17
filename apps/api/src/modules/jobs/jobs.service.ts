@@ -66,13 +66,14 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
    * Enqueue a job. `singletonKey` collapses duplicates (e.g. many edits of one
    * article -> one reindex).
    */
-  async send(queue: QueueName, data: Record<string, unknown>, opts: { singletonKey?: string; startAfterSeconds?: number } = {}) {
+  async send(queue: QueueName, data: Record<string, unknown>, opts: { singletonKey?: string; startAfterSeconds?: number; expireInSeconds?: number; retryLimit?: number } = {}) {
     if (!this.boss) return null;
     return this.boss.send(queue, data, {
       singletonKey: opts.singletonKey,
       startAfter: opts.startAfterSeconds,
-      retryLimit: 5,
+      retryLimit: opts.retryLimit ?? 5,
       retryBackoff: true,
+      ...(opts.expireInSeconds ? { expireInSeconds: opts.expireInSeconds } : {}),
     });
   }
 

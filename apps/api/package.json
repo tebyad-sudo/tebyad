@@ -35,6 +35,7 @@
     "fflate": "^0.8.4",
     "helmet": "^9.0.0",
     "mammoth": "^1.13.1",
+    "multer": "2.5.0",
     "pg": "^8.23.1",
     "pg-boss": "^12.42.2",
     "reflect-metadata": "^0.2.2",

@@ -13,6 +13,7 @@ import { BillingModule } from './modules/billing/billing.module.js';
 import { ClinicalModule } from './modules/clinical/clinical.module.js';
 import { ExamsModule } from './modules/exams/exams.module.js';
 import { FlashcardsModule } from './modules/flashcards/flashcards.module.js';
+import { CoursesModule } from './modules/courses/courses.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { StorageModule } from './modules/storage/storage.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -43,6 +44,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     ExamsModule,
     FlashcardsModule,
     PaymentsModule,
+    CoursesModule,
   ],
   providers: [
     // Order matters: rate limit -> authentication -> role check.

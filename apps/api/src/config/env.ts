@@ -45,6 +45,16 @@ const envSchema = z.object({
   WALLET_TOPUP_MAX_RIAL: z.coerce.bigint().positive().default(500_000_000n),
   /** Wallet gift for completing the profile (DEC-052). 0 = off until the owner sets the amount. */
   PROFILE_GIFT_RIAL: z.coerce.bigint().nonnegative().default(0n),
+  /** HLS playback links (DEC-043) expire after this; the player asks for a new one. */
+  HLS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(7200),
+  /** Comma-separated output heights for HLS renditions. */
+  VIDEO_RENDITIONS: z.string().regex(/^\d{3,4}(,\d{3,4})*$/).default('720,360'),
+  /** A video counts as watched when this share of its length was actually played (DEC-042, open). */
+  VIDEO_COMPLETE_RATIO: z.coerce.number().min(0.5).max(1).default(0.95),
+  /** Retaken quizzes: which attempt counts for the certificate (Q-010, default best). */
+  CERTIFICATE_ATTEMPT_POLICY: z.enum(['best', 'last']).default('best'),
+  /** Gotenberg server for certificate PDFs. Empty = certificates are issued without PDF until configured. */
+  GOTENBERG_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
 });
 
 export type Env = z.infer<typeof envSchema>;

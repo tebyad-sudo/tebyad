@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, normalize, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Global, Inject, Injectable, Module } from '@nestjs/common';
@@ -17,6 +17,12 @@ export abstract class StorageProvider {
   /** null when the object does not exist. */
   abstract open(key: string): Promise<{ stream: Readable; size: number } | null>;
   abstract removePrefix(prefix: string): Promise<void>;
+  /** Moves a local temporary file into storage (large uploads never sit in memory). */
+  abstract putFile(key: string, localPath: string): Promise<void>;
+  /** Copies every file of a local folder under `prefix/` (HLS output). */
+  abstract putDir(prefix: string, localDir: string): Promise<void>;
+  /** A local path to read the object from (downloads it first for remote stores). */
+  abstract localPath(key: string): Promise<string>;
 }
 
 const SAFE_KEY = /^[a-z0-9][a-z0-9/_.-]*$/i;
@@ -53,6 +59,28 @@ export class LocalDiskStorage extends StorageProvider {
     } catch {
       return null;
     }
+  }
+
+  async putFile(key: string, localPath: string): Promise<void> {
+    const full = this.path(key);
+    await mkdir(dirname(full), { recursive: true });
+    try {
+      await rename(localPath, full);
+    } catch {
+      // different filesystem (tmp on another volume)
+      await copyFile(localPath, full);
+      await rm(localPath, { force: true });
+    }
+  }
+
+  async putDir(prefix: string, localDir: string): Promise<void> {
+    for (const name of await readdir(localDir)) {
+      await this.putFile(`${prefix.replace(/\/+$/, '')}/${name}`, resolve(localDir, name));
+    }
+  }
+
+  async localPath(key: string): Promise<string> {
+    return this.path(key);
   }
 
   async removePrefix(prefix: string): Promise<void> {
