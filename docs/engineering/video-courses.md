@@ -1,0 +1,44 @@
+# دوره‌ها، ویدیو و گواهی
+
+نسخه سند: `v1.0` · کد: `0.2.0` · تصمیم‌ها: `DEC-040`..`DEC-044` · کد: `apps/api/src/modules/courses`
+
+## ۱. ساختار
+
+دوره ← فصل ← ویدیو؛ آزمونک یا داخل ویدیو (`video_id` + `at_second`) یا پایان فصل (`chapter_id`). دسترسی = اشتراک فعال
+**یا** ثبت‌نام در دوره (`course_enrollments`، برای فروش تکی یا اعطای دستی).
+
+## ۲. آپلود و تبدیل
+
+1. `POST /api/admin/courses/videos` (multipart: `file`، `chapterId`، `title`) — فایل مستقیماً روی دیسک موقت نوشته می‌شود
+   (تا ۸ گیگ، Nginx بدون بافر) و به `storage` منتقل می‌شود؛ وضعیت `uploaded`.
+2. کار `video-transcode` در worker: `ffprobe` (مدت و وجود صدا) ← `ffmpeg` با یک خروجی برای هر ارتفاع در `VIDEO_RENDITIONS`
+   (پیش‌فرض ۷۲۰ و ۳۶۰)، H.264/AAC، قطعه‌های ۶ ثانیه‌ای، `master.m3u8`، **رمزگذاری AES-128** با کلید تصادفی هر ویدیو.
+3. خروجی در `videos/<id>/hls/` و کلید در `videos/<id>/enc.key` (بیرون از پوشه HLS)؛ وضعیت `ready` و `duration_seconds`.
+
+خطا ← `failed` و لاگ؛ تبدیل دوباره با `POST /admin/courses/videos/:id/transcode`.
+
+## ۳. پخش
+
+`POST /api/videos/:id/playback` ← `{ url, expiresAt, watermark, resumeAtSeconds }`. نشانی به شکل
+`/api/media/hls/<videoId>/<exp>.<userId>.<hmac>/master.m3u8` است؛ چون توکن در مسیر است، نشانی‌های نسبی قطعه‌ها و کلید
+داخل playlist خودبه‌خود همان توکن را دارند. سرور فقط نام‌فایل‌های مجاز (`master.m3u8`، `vN.m3u8`، `vN_NNNN.ts`،
+`enc.key`) را با توکن معتبر می‌دهد. پخش‌کننده وب: Safari بومی، بقیه hls.js؛ واترمارک شماره موبایل هر ۷ ثانیه جابه‌جا می‌شود.
+
+## ۴. پیشرفت (ضدتقلب)
+
+مرورگر هر ۱۵ ثانیه `{ positionSeconds, secondsWatched }` می‌فرستد که `secondsWatched` فقط پخش عادی است (پرش حساب نمی‌شود).
+سرور افزایش را به زمان واقعی گذشته از گزارش قبلی + ۵ ثانیه محدود می‌کند. ویدیو «کامل» است وقتی
+`watched ≥ duration × VIDEO_COMPLETE_RATIO` (پیش‌فرض ۰٫۹۵؛ تعریف دقیق «تماشای کامل» پرسش باز است).
+
+## ۵. آزمونک و گواهی
+
+- آزمونک‌ها با گزینه صحیح سمت سرور نمره می‌گیرند؛ نتیجه مانع تماشا نیست؛ تکرار آزاد.
+- گواهی (`DEC-042`): `evaluateCertificate` در `packages/shared` — امتیاز کل آزمونک‌ها **بیش از** آستانه دوره (پیش‌فرض ۵۰٪) و همه
+  ویدیوهای آماده کامل. آزمونک تکراری: `CERTIFICATE_ATTEMPT_POLICY` = `best` (پیش‌فرض) یا `last` (`Q-010`).
+- صدور یک‌بار برای هر کاربر و دوره، شماره `TB-YYYY-XXXXXXXXXX`، PDF افقی فارسی با Gotenberg (اگر تنظیم باشد)،
+  استعلام عمومی `GET /api/certificates/verify/:serial`. قالب گرافیکی PDF موقت است تا طرح مالک برسد.
+
+## ۶. بهبودهای بعدی
+
+سرو مستقیم HLS با Nginx `secure_link` برای بار زیاد؛ تصویر بندانگشتی؛ نمایش خودکار آزمونک در ثانیه مشخص داخل پخش‌کننده؛
+آپلود قابل‌ادامه (tus) برای اینترنت ضعیف.

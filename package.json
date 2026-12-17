@@ -15,6 +15,8 @@
     "db:seed": "pnpm --filter api db:seed",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm -r lint"
-  }
+    "lint": "pnpm -r lint",
+    "docs:api": "cd apps/api && python3 ../../scripts/api-reference.py > ../../docs/engineering/api-reference.generated.md"
+  },
+  "version": "0.2.0"
 }
