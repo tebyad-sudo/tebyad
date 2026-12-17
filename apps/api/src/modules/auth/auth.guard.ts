@@ -16,6 +16,8 @@ export const SESSION_COOKIE = 'tebyad_session';
 export interface AuthContext {
   userId: string;
   sessionId: string;
+  /** When this session passed the admin TOTP check (TASK-019), else null. */
+  mfaVerifiedAt?: Date | null;
   /** Filled by RolesGuard on admin routes. */
   roles?: string[];
 }

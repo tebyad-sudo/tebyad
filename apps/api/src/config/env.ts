@@ -35,6 +35,18 @@ const envSchema = z.object({
   JOBS_MODE: z.enum(['worker', 'send', 'off']).default('send'),
   /** Requests per minute per IP across the API. */
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+  /**
+   * Admin roles that must pass a TOTP second factor (TASK-019). Comma separated;
+   * empty = no MFA. Default: every admin role.
+   */
+  ADMIN_MFA_ROLES: z
+    .string()
+    .default('super_admin,tech_admin,finance_admin,content_admin,ads_admin,support_agent')
+    .transform((v) => new Set(v.split(',').map((r) => r.trim()).filter(Boolean))),
+  /** An admin session must repeat the TOTP check after this many hours. */
+  ADMIN_MFA_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(12),
+  /** "postgres" = shared between API instances (default); "memory" = per process (single instance only). */
+  RATE_LIMIT_STORE: z.enum(['postgres', 'memory']).default('postgres'),
   /** Root folder of LocalDiskStorage (uploaded media, flashcard images, certificates). */
   STORAGE_DIR: z.string().default('./data/storage'),
   /** Payment gateway adapter (DEC-050, provider still open). "fake" is refused in production. */

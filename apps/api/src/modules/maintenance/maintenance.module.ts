@@ -26,7 +26,13 @@ export class CleanupService implements OnModuleInit {
     const otp = await this.db.execute(sql`DELETE FROM otp_requests WHERE created_at < now() - interval '2 days'`);
     const tickets = await this.db.execute(sql`DELETE FROM login_tickets WHERE expires_at < now() - interval '1 day'`);
     const sessions = await this.db.execute(sql`DELETE FROM sessions WHERE (expires_at < now() OR revoked_at IS NOT NULL) AND created_at < now() - interval '90 days'`);
-    const result = { otpRequests: otp.rowCount ?? 0, loginTickets: tickets.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };
+    const limits = await this.db.execute(sql`DELETE FROM rate_limits WHERE expires_at < now() AND (blocked_until IS NULL OR blocked_until < now())`);
+    const result = {
+      otpRequests: otp.rowCount ?? 0,
+      loginTickets: tickets.rowCount ?? 0,
+      sessions: sessions.rowCount ?? 0,
+      rateLimits: limits.rowCount ?? 0,
+    };
     this.log.log(`cleanup: ${JSON.stringify(result)}`);
     return result;
   }

@@ -3,8 +3,11 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ConfigModule } from './config/config.module.js';
 import { ENV, type Env } from './config/env.js';
-import { DatabaseModule } from './db/database.module.js';
+import { DatabaseModule, PG_POOL } from './db/database.module.js';
+import { PgThrottlerStorage } from './modules/ratelimit/pg-throttler-storage.js';
+import type { Pool } from 'pg';
 import { AuditModule } from './modules/audit/audit.service.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 import { JobsModule } from './modules/jobs/jobs.service.js';
 import { AuthGuard } from './modules/auth/auth.guard.js';
 import { AuthModule } from './modules/auth/auth.module.js';
@@ -31,11 +34,12 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     JobsModule,
     StorageModule,
     ThrottlerModule.forRootAsync({
-      inject: [ENV],
-      useFactory: (env: Env) => ({
+      inject: [ENV, PG_POOL],
+      useFactory: (env: Env, pool: Pool) => ({
         // Per-IP limit for every route; OTP has its own per-mobile limits in the DB.
-        // In-memory store: fine for one API instance; switch to a shared store before scaling out.
+        // "postgres" shares counters between API instances (TASK-016); "memory" is per process.
         throttlers: [{ name: 'default', ttl: 60_000, limit: env.RATE_LIMIT_PER_MINUTE }],
+        ...(env.RATE_LIMIT_STORE === 'postgres' ? { storage: new PgThrottlerStorage(pool) } : {}),
       }),
     }),
     HealthModule,
@@ -51,6 +55,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     NotificationsModule,
     SupportModule,
     MaintenanceModule,
+    AdminModule,
   ],
   providers: [
     // Order matters: rate limit -> authentication -> role check.

@@ -105,6 +105,8 @@ export const sessions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokeReason: text('revoke_reason'),
+    /** Set when an admin passed the TOTP check in this session (TASK-019). */
+    mfaVerifiedAt: timestamp('mfa_verified_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('sessions_token_hash_uq').on(t.tokenHash),

@@ -8,3 +8,4 @@ export * from './flashcards.js';
 export * from './courses.js';
 export * from './engagement.js';
 export * from './legacy.js';
+export * from './ops.js';

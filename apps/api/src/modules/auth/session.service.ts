@@ -127,9 +127,9 @@ export class SessionService {
   }
 
   /** Resolves a raw token to an active session, or null. */
-  async authenticate(token: string): Promise<{ sessionId: string; userId: string } | null> {
+  async authenticate(token: string): Promise<{ sessionId: string; userId: string; mfaVerifiedAt: Date | null } | null> {
     const [s] = await this.db
-      .select({ id: sessions.id, userId: sessions.userId, lastSeenAt: sessions.lastSeenAt, status: users.status })
+      .select({ id: sessions.id, userId: sessions.userId, lastSeenAt: sessions.lastSeenAt, status: users.status, mfaVerifiedAt: sessions.mfaVerifiedAt })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
       .where(
@@ -140,7 +140,17 @@ export class SessionService {
     if (Date.now() - s.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
       await this.db.update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, s.id));
     }
-    return { sessionId: s.id, userId: s.userId };
+    return { sessionId: s.id, userId: s.userId, mfaVerifiedAt: s.mfaVerifiedAt };
+  }
+
+  /** Revokes every active session of a user (deactivation, admin action). Returns how many. */
+  async revokeAll(userId: string, reason: string): Promise<number> {
+    const rows = await this.db
+      .update(sessions)
+      .set({ revokedAt: new Date(), revokeReason: reason })
+      .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)))
+      .returning({ id: sessions.id });
+    return rows.length;
   }
 
   async revoke(userId: string, sessionId: string, reason: string): Promise<boolean> {
