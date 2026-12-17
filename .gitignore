@@ -1,0 +1,29 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+.next/
+out/
+*.tsbuildinfo
+coverage/
+
+# env and secrets: never commit real values (copy .env.example)
+.env
+.env.*
+!.env.example
+
+# data: real exports / user data must never enter git (DEC-061)
+data/
+*.dump
+*.sql.gz
+legacy-export*/
+*.apkg
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

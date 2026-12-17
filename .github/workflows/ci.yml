@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: tebyad
+          POSTGRES_PASSWORD: tebyad
+          POSTGRES_DB: tebyad_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tebyad -d tebyad_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://tebyad:tebyad@localhost:5432/tebyad_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:shared
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
+      - name: API e2e tests (real Postgres)
+        run: pnpm --filter api test:e2e
+      - name: Build
+        run: pnpm --filter api build && pnpm --filter web build
+      - name: Migrations match schema
+        working-directory: apps/api
+        run: |
+          npx drizzle-kit generate --name ci_check
+          if [ -n "$(git status --porcelain src/db/migrations)" ]; then
+            echo "::error::Schema changed without a migration. Run 'pnpm db:generate' and commit the result."
+            git status --porcelain src/db/migrations
+            exit 1
+          fi

@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Placeholder palette until the owner provides brand colors.
+ * RTL-first: use logical utilities (ms-*, me-*, ps-*, pe-*, start-*, end-*).
+ */
+:root {
+  --background: #f7f8fa;
+  --surface: #ffffff;
+  --foreground: #1b1f27;
+  --muted: #5b6474;
+  --border: #e3e6eb;
+  --brand: #0f766e;
+  --brand-contrast: #ffffff;
+  --danger: #b42318;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-brand: var(--brand);
+  --color-brand-contrast: var(--brand-contrast);
+  --color-danger: var(--danger);
+  --font-sans: "Vazirmatn Variable", Tahoma, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0f1216;
+    --surface: #171b21;
+    --foreground: #e8eaee;
+    --muted: #9aa3b2;
+    --border: #2a3039;
+    --brand: #2dd4bf;
+    --brand-contrast: #0f1216;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* Article HTML coming from the Word importer */
+.prose-fa h2 { font-weight: 700; font-size: 1.125rem; margin-block: 1rem 0.5rem; }
+.prose-fa p { line-height: 2; margin-block: 0.5rem; }
+.prose-fa ul { list-style: disc; padding-inline-start: 1.5rem; }
+.prose-fa ol { list-style: decimal; padding-inline-start: 1.5rem; }

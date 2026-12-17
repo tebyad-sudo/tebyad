@@ -1,0 +1,5 @@
+legacy_id,mobile,first_name,last_name,registered_at,purchase_id,item_type,item_ref,amount_toman,purchased_at,expires_at
+FAKE-0001,09990000001,نمونه,یک,2024-03-01,P-FAKE-01,subscription,yearly,800000,2025-01-10,2026-01-10
+FAKE-0002,+989990000002,نمونه,دو,2024-05-12,P-FAKE-02,package,orders-pack,150000,2025-02-01,
+FAKE-0003,۰۹۹۹۰۰۰۰۰۰۳,نمونه,سه,2024-07-20,,,,,,
+FAKE-0004,12345,نامعتبر,شماره,2024-08-01,P-FAKE-04,subscription,monthly,100000,2025-03-01,2025-04-01

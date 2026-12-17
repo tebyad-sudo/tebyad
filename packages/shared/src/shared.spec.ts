@@ -1,0 +1,174 @@
+import {
+  evaluateCertificate,
+  maskMobile,
+  normalizeIranMobile,
+  normalizePersian,
+  scoreExam,
+  sm2Review,
+  SM2_INITIAL,
+  toEnglishDigits,
+  formatToman,
+  tomanToRial,
+} from './index.js';
+
+describe('normalizePersian', () => {
+  it('maps Arabic letter variants to Persian', () => {
+    expect(normalizePersian('كيك')).toBe('کیک');
+    expect(normalizePersian('ي')).toBe(normalizePersian('ی'));
+  });
+
+  it('removes diacritics and tatweel', () => {
+    expect(normalizePersian('مُحَمَّد')).toBe('محمد');
+    expect(normalizePersian('بـــیمار')).toBe('بیمار');
+  });
+
+  it('turns ZWNJ into a space and collapses whitespace', () => {
+    expect(normalizePersian('می\u200Cشود')).toBe('می شود');
+    expect(normalizePersian('  فشار   خون  ')).toBe('فشار خون');
+  });
+
+  it('converts digits and lower-cases latin', () => {
+    expect(normalizePersian('ACE ۱۲۳ ٤٥')).toBe('ace 123 45');
+  });
+
+  it('handles empty input', () => {
+    expect(normalizePersian(null)).toBe('');
+    expect(normalizePersian('')).toBe('');
+  });
+
+  it('is idempotent', () => {
+    const once = normalizePersian('دارو‌های ضدّ فشارِ خون ۲');
+    expect(normalizePersian(once)).toBe(once);
+  });
+});
+
+describe('toEnglishDigits', () => {
+  it('converts both digit systems', () => {
+    expect(toEnglishDigits('۰۹۱۲٣٤')).toBe('091234');
+  });
+});
+
+describe('normalizeIranMobile', () => {
+  it.each([
+    ['09121234567', '09121234567'],
+    ['۰۹۱۲۱۲۳۴۵۶۷', '09121234567'],
+    ['+98 912 123 4567', '09121234567'],
+    ['00989121234567', '09121234567'],
+    ['989121234567', '09121234567'],
+    ['9121234567', '09121234567'],
+  ])('%s -> %s', (input, expected) => {
+    expect(normalizeIranMobile(input)).toBe(expected);
+  });
+
+  it.each(['', '0912123456', '08121234567', 'abc', '+1 555 1234567'])('rejects %s', (input) => {
+    expect(normalizeIranMobile(input)).toBeNull();
+  });
+
+  it('masks', () => {
+    expect(maskMobile('09121234567')).toBe('0912***4567');
+  });
+});
+
+describe('scoreExam (DEC-033)', () => {
+  const rules = { pointsPerQuestion: 3, passScore: 150 };
+
+  it("matches the owner's example: 200 questions, +3/-1, pass when > 150", () => {
+    // 60 correct, 30 wrong, 110 unanswered -> 180 - 30 = 150 -> NOT passed (must be > 150)
+    const answers = [
+      ...Array.from({ length: 60 }, () => ({ lessonId: 'a', isCorrect: true })),
+      ...Array.from({ length: 30 }, () => ({ lessonId: 'a', isCorrect: false })),
+      ...Array.from({ length: 110 }, () => ({ lessonId: 'b', isCorrect: null })),
+    ];
+    const r = scoreExam(answers, rules);
+    expect(r.maxScore).toBe(600);
+    expect(r.negativePoints).toBe(30);
+    expect(r.score).toBe(150);
+    expect(r.passed).toBe(false);
+    expect(r.unanswered).toBe(110);
+    expect(r.percentCorrect).toBe(30);
+
+    const one = scoreExam([...answers.slice(0, 89), { lessonId: 'a', isCorrect: true }, ...answers.slice(90)], rules);
+    expect(one.score).toBe(154);
+    expect(one.passed).toBe(true);
+  });
+
+  it('breaks down by lesson', () => {
+    const r = scoreExam(
+      [
+        { lessonId: 'cardio', isCorrect: true },
+        { lessonId: 'cardio', isCorrect: false },
+        { lessonId: 'neuro', isCorrect: null },
+      ],
+      { pointsPerQuestion: 3, passScore: null },
+    );
+    expect(r.passed).toBeNull();
+    expect(r.byLesson.find((l) => l.lessonId === 'cardio')).toMatchObject({ correct: 1, wrong: 1, percentCorrect: 50 });
+    expect(r.byLesson.find((l) => l.lessonId === 'neuro')).toMatchObject({ unanswered: 1, percentCorrect: 0 });
+  });
+});
+
+describe('sm2Review', () => {
+  it('follows 1, 6, then interval × ease', () => {
+    let s = sm2Review(SM2_INITIAL, 5);
+    expect(s).toMatchObject({ repetitions: 1, intervalDays: 1 });
+    s = sm2Review(s, 5);
+    expect(s).toMatchObject({ repetitions: 2, intervalDays: 6 });
+    s = sm2Review(s, 4);
+    expect(s.repetitions).toBe(3);
+    expect(s.intervalDays).toBe(Math.round(6 * s.easeFactor));
+  });
+
+  it('resets on failure and never drops ease below 1.3', () => {
+    let s = { repetitions: 5, intervalDays: 40, easeFactor: 1.35 };
+    s = sm2Review(s, 0);
+    expect(s).toEqual({ repetitions: 0, intervalDays: 1, easeFactor: 1.3 });
+  });
+
+  it('rejects invalid grades', () => {
+    expect(() => sm2Review(SM2_INITIAL, 6 as never)).toThrow(RangeError);
+  });
+});
+
+describe('evaluateCertificate (DEC-042)', () => {
+  const quizzes = [
+    { quizId: 'q1', maxScore: 10 },
+    { quizId: 'q2', maxScore: 10 },
+  ];
+  const t = (d: number) => new Date(2026, 0, d);
+
+  it('requires > 50% and all videos watched', () => {
+    const attempts = [
+      { quizId: 'q1', score: 6, maxScore: 10, submittedAt: t(1) },
+      { quizId: 'q2', score: 5, maxScore: 10, submittedAt: t(1) },
+    ];
+    expect(evaluateCertificate({ quizzes, attempts, totalVideos: 3, completedVideos: 3 })).toEqual({
+      eligible: true,
+      scorePercent: 55,
+      allVideosWatched: true,
+    });
+    expect(evaluateCertificate({ quizzes, attempts, totalVideos: 3, completedVideos: 2 }).eligible).toBe(false);
+  });
+
+  it('exactly 50% is not enough', () => {
+    const attempts = [{ quizId: 'q1', score: 10, maxScore: 10, submittedAt: t(1) }];
+    expect(evaluateCertificate({ quizzes, attempts, totalVideos: 1, completedVideos: 1 }).eligible).toBe(false);
+  });
+
+  it('supports best vs last attempt policy', () => {
+    const attempts = [
+      { quizId: 'q1', score: 10, maxScore: 10, submittedAt: t(1) },
+      { quizId: 'q1', score: 2, maxScore: 10, submittedAt: t(2) },
+      { quizId: 'q2', score: 4, maxScore: 10, submittedAt: t(1) },
+    ];
+    const base = { quizzes, attempts, totalVideos: 1, completedVideos: 1 };
+    expect(evaluateCertificate({ ...base, policy: 'best' }).scorePercent).toBe(70);
+    expect(evaluateCertificate({ ...base, policy: 'last' }).scorePercent).toBe(30);
+  });
+});
+
+describe('money', () => {
+  it('converts toman to rial and formats', () => {
+    expect(tomanToRial(1000)).toBe(10000n);
+    expect(formatToman(10000n)).toContain('تومان');
+  });
+});
