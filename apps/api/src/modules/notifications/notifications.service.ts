@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { sendNotification, WebPushError } from 'web-push';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { notifications, pushSubscriptions, users } from '../../db/schema/index.js';
@@ -18,9 +19,35 @@ export const TEMPLATES = {
 } as const;
 export type TemplateName = keyof typeof TEMPLATES;
 
-/** Web push behind an interface; a VAPID adapter is added once keys exist (architecture row 13). */
+/** Web push behind an interface (architecture row 13). */
 export abstract class PushSender {
   abstract send(subscription: { endpoint: string; keys: unknown }, message: { title: string; text: string; url: string }): Promise<'ok' | 'gone'>;
+}
+
+/**
+ * Standard Web Push with VAPID (RFC 8030/8292): Chrome/Android (FCM), Firefox,
+ * Safari 16.4+ (installed PWA on iOS). Payload is encrypted end-to-end (aes128gcm).
+ * Keys: `npx web-push generate-vapid-keys` → VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY.
+ */
+export class VapidPushSender extends PushSender {
+  constructor(private readonly vapid: { subject: string; publicKey: string; privateKey: string }) {
+    super();
+  }
+
+  async send(subscription: { endpoint: string; keys: unknown }, message: { title: string; text: string; url: string }) {
+    try {
+      await sendNotification(
+        { endpoint: subscription.endpoint, keys: subscription.keys as { p256dh: string; auth: string } },
+        JSON.stringify({ title: message.title, body: message.text, url: message.url }),
+        { vapidDetails: this.vapid, TTL: 24 * 3600, urgency: 'normal', timeout: 10_000 },
+      );
+      return 'ok' as const;
+    } catch (err) {
+      // 404/410: the browser dropped the subscription; deactivate it. Other errors are retried by pg-boss.
+      if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) return 'gone' as const;
+      throw err;
+    }
+  }
 }
 
 export class NoopPushSender extends PushSender {

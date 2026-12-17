@@ -21,6 +21,19 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  headers() {
+    return Promise.resolve([
+      {
+        // Browsers must always check for a new service worker (TASK-003).
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+    ]);
+  },
   rewrites() {
     return [{ source: "/api/:path*", destination: `${API_ORIGIN}/api/:path*` }];
   },

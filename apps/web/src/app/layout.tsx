@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/vazirmatn";
 import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
+import { ServiceWorkerRegister } from "@/components/sw-register";
 
 export const metadata: Metadata = {
   title: { default: "طبیاد", template: "%s | طبیاد" },
@@ -27,8 +28,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <nav className="mt-2 flex justify-center gap-4">
             <Link href="/support">پشتیبانی</Link>
             <Link href="/certificates/verify">استعلام گواهی</Link>
+            <Link href="/offline">کتابخانه آفلاین</Link>
           </nav>
         </footer>
+        <ServiceWorkerRegister />
       </body>
     </html>
   );

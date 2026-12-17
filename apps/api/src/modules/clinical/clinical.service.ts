@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { normalizePersian } from '@tebyad/shared';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, or, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { clinicalArticles, clinicalCategories, searchLogs } from '../../db/schema/index.js';
@@ -49,6 +49,48 @@ export class ClinicalService {
       .limit(1);
     if (!a) throw new ApiError(HttpStatus.NOT_FOUND, 'ARTICLE_NOT_FOUND', 'مطلب پیدا نشد');
     return a;
+  }
+
+  /**
+   * Offline sync (TASK-003): every article changed after `since`, in pages ordered
+   * by (updated_at, id). Published ones are returned in full; unpublished/archived
+   * ones only as ids in `removed`, so the device deletes them.
+   */
+  async offlineChanges(opts: { since: Date | null; after: { updatedAt: Date; id: string } | null; limit: number }) {
+    const conds = [];
+    if (opts.since) conds.push(gt(clinicalArticles.updatedAt, opts.since));
+    if (opts.after) {
+      conds.push(
+        or(
+          gt(clinicalArticles.updatedAt, opts.after.updatedAt),
+          and(eq(clinicalArticles.updatedAt, opts.after.updatedAt), gt(clinicalArticles.id, opts.after.id)),
+        ),
+      );
+    }
+    if (!opts.since) conds.push(eq(clinicalArticles.status, 'published'));
+    const rows = await this.db
+      .select({
+        id: clinicalArticles.id,
+        categoryId: clinicalArticles.categoryId,
+        title: clinicalArticles.title,
+        summary: clinicalArticles.summary,
+        sections: clinicalArticles.sections,
+        version: clinicalArticles.version,
+        status: clinicalArticles.status,
+        updatedAt: clinicalArticles.updatedAt,
+      })
+      .from(clinicalArticles)
+      .where(conds.length ? and(...conds) : undefined)
+      .orderBy(asc(clinicalArticles.updatedAt), asc(clinicalArticles.id))
+      .limit(opts.limit + 1);
+    const page = rows.slice(0, opts.limit);
+    const last = page.at(-1);
+    return {
+      articles: page.filter((r) => r.status === 'published').map(({ status: _s, ...a }) => a),
+      removed: page.filter((r) => r.status !== 'published').map((r) => r.id),
+      /** Opaque cursor for the next page; null when this was the last page. */
+      nextCursor: rows.length > opts.limit && last ? Buffer.from(`${last.updatedAt.toISOString()}|${last.id}`).toString('base64url') : null,
+    };
   }
 
   /**

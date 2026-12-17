@@ -7,6 +7,8 @@ import { api, ApiError, notifyAuthChanged, type Profile, type SessionView } from
 import { formatDateTime, formatTomanFromRial } from "@/lib/format";
 import { Button, Card, ErrorText, Input, SecondaryButton } from "@/components/ui";
 import { WalletTopup } from "@/components/wallet-topup";
+import { PushToggle } from "@/components/push-toggle";
+import { clearOffline } from "@/lib/offline-db";
 
 const accessSourceLabel: Record<string, string> = {
   trial: "دوره آزمایشی",
@@ -83,6 +85,8 @@ export function AccountView() {
 
   const logout = async () => {
     await api("/auth/logout", { method: "POST" });
+    // The offline library belongs to this account: remove it from the device.
+    await clearOffline().catch(() => undefined);
     notifyAuthChanged();
     router.push("/");
     router.refresh();
@@ -109,9 +113,11 @@ export function AccountView() {
         )}
         {wallet !== null && <p className="text-sm">موجودی کیف پول: {formatTomanFromRial(wallet)}</p>}
         <WalletTopup />
-        <p className="text-sm">
+        <p className="flex gap-4 text-sm">
           <Link href="/support" className="text-brand">پشتیبانی</Link>
+          <Link href="/offline" className="text-brand">کتابخانه آفلاین</Link>
         </p>
+        <PushToggle />
       </Card>
 
       <Card>

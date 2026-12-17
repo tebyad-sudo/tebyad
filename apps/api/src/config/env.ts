@@ -65,6 +65,13 @@ const envSchema = z.object({
   VIDEO_COMPLETE_RATIO: z.coerce.number().min(0.5).max(1).default(0.95),
   /** Retaken quizzes: which attempt counts for the certificate (Q-010, default best). */
   CERTIFICATE_ATTEMPT_POLICY: z.enum(['best', 'last']).default('best'),
+  /** Offline clinical library locks itself when the device has not synced for this many days (TASK-003). */
+  OFFLINE_MAX_DAYS: z.coerce.number().int().min(1).max(60).default(14),
+  /** Web Push (VAPID). Generate once with `npx web-push generate-vapid-keys`. Empty = push off. */
+  VAPID_PUBLIC_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
+  VAPID_PRIVATE_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
+  /** Contact for push services, e.g. mailto:tech@example.com or https://tebyad.example */
+  VAPID_SUBJECT: z.string().default('mailto:admin@localhost'),
   /** Gotenberg server for certificate PDFs. Empty = certificates are issued without PDF until configured. */
   GOTENBERG_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
 });
