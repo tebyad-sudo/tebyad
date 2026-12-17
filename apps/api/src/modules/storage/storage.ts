@@ -1,0 +1,65 @@
+import { createReadStream } from 'node:fs';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, normalize, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
+import { Global, Inject, Injectable, Module } from '@nestjs/common';
+import { ENV, type Env } from '../../config/env.js';
+
+/**
+ * File storage behind an interface (AGENTS.md rule 7). Today: local disk (a Docker
+ * volume, backed up with the rest). Later an S3-compatible store can implement the
+ * same class without touching callers.
+ *
+ * Keys are relative, slash-separated paths such as `flashcards/<deckId>/<hash>.png`.
+ */
+export abstract class StorageProvider {
+  abstract put(key: string, data: Uint8Array): Promise<void>;
+  /** null when the object does not exist. */
+  abstract open(key: string): Promise<{ stream: Readable; size: number } | null>;
+  abstract removePrefix(prefix: string): Promise<void>;
+}
+
+const SAFE_KEY = /^[a-z0-9][a-z0-9/_.-]*$/i;
+
+@Injectable()
+export class LocalDiskStorage extends StorageProvider {
+  private readonly root: string;
+
+  constructor(@Inject(ENV) env: Env) {
+    super();
+    this.root = resolve(env.STORAGE_DIR);
+  }
+
+  /** Refuses keys that could escape the storage root. */
+  private path(key: string): string {
+    if (!SAFE_KEY.test(key) || key.includes('..')) throw new Error(`unsafe storage key: ${key}`);
+    const full = normalize(resolve(this.root, key));
+    if (!full.startsWith(this.root + sep)) throw new Error(`unsafe storage key: ${key}`);
+    return full;
+  }
+
+  async put(key: string, data: Uint8Array): Promise<void> {
+    const full = this.path(key);
+    await mkdir(dirname(full), { recursive: true });
+    await writeFile(full, data);
+  }
+
+  async open(key: string) {
+    const full = this.path(key);
+    try {
+      const s = await stat(full);
+      if (!s.isFile()) return null;
+      return { stream: createReadStream(full), size: s.size };
+    } catch {
+      return null;
+    }
+  }
+
+  async removePrefix(prefix: string): Promise<void> {
+    await rm(this.path(prefix.replace(/\/+$/, '')), { recursive: true, force: true });
+  }
+}
+
+@Global()
+@Module({ providers: [{ provide: StorageProvider, useClass: LocalDiskStorage }], exports: [StorageProvider] })
+export class StorageModule {}

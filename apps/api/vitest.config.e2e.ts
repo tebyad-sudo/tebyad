@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -18,6 +20,7 @@ export default defineConfig({
       OTP_MAX_PER_HOUR: '1000',
       RATE_LIMIT_PER_MINUTE: '100000',
       JOBS_MODE: 'off',
+      STORAGE_DIR: join(tmpdir(), `tebyad-e2e-storage-${process.pid}`),
     },
   },
 });

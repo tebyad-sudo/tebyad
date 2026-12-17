@@ -35,6 +35,8 @@ const envSchema = z.object({
   JOBS_MODE: z.enum(['worker', 'send', 'off']).default('send'),
   /** Requests per minute per IP across the API. */
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+  /** Root folder of LocalDiskStorage (uploaded media, flashcard images, certificates). */
+  STORAGE_DIR: z.string().default('./data/storage'),
 });
 
 export type Env = z.infer<typeof envSchema>;
