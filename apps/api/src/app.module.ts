@@ -11,6 +11,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { RolesGuard } from './modules/auth/roles.js';
 import { BillingModule } from './modules/billing/billing.module.js';
 import { ClinicalModule } from './modules/clinical/clinical.module.js';
+import { ExamsModule } from './modules/exams/exams.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WalletModule } from './modules/wallet/wallet.module.js';
@@ -35,6 +36,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     ClinicalModule,
     BillingModule,
     WalletModule,
+    ExamsModule,
   ],
   providers: [
     // Order matters: rate limit -> authentication -> role check.
