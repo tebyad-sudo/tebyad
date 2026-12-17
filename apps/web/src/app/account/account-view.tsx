@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, notifyAuthChanged, type Profile, type SessionView } from "@/lib/api";
 import { formatDateTime, formatTomanFromRial } from "@/lib/format";
 import { Button, Card, ErrorText, Input, SecondaryButton } from "@/components/ui";
+import { WalletTopup } from "@/components/wallet-topup";
 
 const accessSourceLabel: Record<string, string> = {
   trial: "دوره آزمایشی",
@@ -107,6 +108,10 @@ export function AccountView() {
           </p>
         )}
         {wallet !== null && <p className="text-sm">موجودی کیف پول: {formatTomanFromRial(wallet)}</p>}
+        <WalletTopup />
+        <p className="text-sm">
+          <Link href="/support" className="text-brand">پشتیبانی</Link>
+        </p>
       </Card>
 
       <Card>

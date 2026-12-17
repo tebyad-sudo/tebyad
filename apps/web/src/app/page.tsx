@@ -5,9 +5,9 @@ import { Card } from "@/components/ui";
 const modules = [
   { href: "/clinical", title: "دستیار بالینی", desc: "دسته‌بندی‌ها، جستجو و اوردرها", ready: true },
   { href: null, title: "دستیار هوشمند", desc: "پاسخ بر اساس محتوای طبیاد با ارجاع", ready: false },
-  { href: null, title: "بانک آزمون و آزمون‌ساز", desc: "آزمون کشوری و تألیفی با گزارش", ready: false },
-  { href: null, title: "فلش‌کارت", desc: "مرور هوشمند، حتی آفلاین", ready: false },
-  { href: null, title: "دوره‌های ویدیویی", desc: "ویدیو، کوییز و گواهی", ready: false },
+  { href: "/exams", title: "بانک آزمون و آزمون‌ساز", desc: "آزمون کشوری و تألیفی با گزارش", ready: true },
+  { href: "/flashcards", title: "فلش‌کارت", desc: "مرور هوشمند، حتی آفلاین", ready: true },
+  { href: "/courses", title: "دوره‌های ویدیویی", desc: "ویدیو، کوییز و گواهی", ready: true },
   { href: "/plans", title: "اشتراک", desc: "پلن‌ها و کیف پول", ready: true },
 ];
 

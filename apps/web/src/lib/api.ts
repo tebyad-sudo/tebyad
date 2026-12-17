@@ -39,6 +39,7 @@ export interface Profile {
   university: string | null;
   profileCompleted: boolean;
   access: { active: boolean; source: string | null; endsAt: string | null };
+  roles: string[];
 }
 
 export interface SessionView {

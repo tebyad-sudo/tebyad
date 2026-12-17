@@ -3,7 +3,7 @@ import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { ENV, type Env } from '../../config/env.js';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { legacyUsers, subscriptionPeriods, users } from '../../db/schema/index.js';
+import { legacyUsers, subscriptionPeriods, userRoles, users } from '../../db/schema/index.js';
 import { LedgerService } from '../wallet/ledger.service.js';
 import type { UpdateProfileDto } from './users.schemas.js';
 
@@ -56,6 +56,7 @@ export class UsersService {
     const [u] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!u) throw new ApiError(HttpStatus.NOT_FOUND, 'USER_NOT_FOUND', 'کاربر پیدا نشد');
     const access = await this.currentAccess(userId);
+    const roles = await this.db.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId));
     return {
       id: u.id,
       mobile: u.mobile,
@@ -65,6 +66,8 @@ export class UsersService {
       university: u.university,
       profileCompleted: u.profileCompletedAt !== null,
       access,
+      /** Admin roles, so the web app can show the admin panel sections. Every admin API still checks roles itself. */
+      roles: roles.map((r) => r.role),
     };
   }
 
