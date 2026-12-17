@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type React from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
@@ -49,14 +50,14 @@ export function ErrorCard({ error }: { error: { status: number; message: string 
     <Card className="space-y-3">
       <p>{error.message}</p>
       {error.status === 401 && (
-        <a href="/login" className="text-brand">
+        <Link href="/login" className="text-brand">
           ورود به حساب
-        </a>
+        </Link>
       )}
       {error.status === 402 && (
-        <a href="/plans" className="text-brand">
+        <Link href="/plans" className="text-brand">
           مشاهده اشتراک‌ها
-        </a>
+        </Link>
       )}
     </Card>
   );

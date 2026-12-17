@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/vazirmatn";
 import "./globals.css";
@@ -24,8 +25,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="border-t border-border py-4 text-center text-xs text-muted">
           محتوای طبیاد جایگزین تشخیص و تصمیم پزشک نیست.
           <nav className="mt-2 flex justify-center gap-4">
-            <a href="/support">پشتیبانی</a>
-            <a href="/certificates/verify">استعلام گواهی</a>
+            <Link href="/support">پشتیبانی</Link>
+            <Link href="/certificates/verify">استعلام گواهی</Link>
           </nav>
         </footer>
       </body>
