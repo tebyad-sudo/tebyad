@@ -20,6 +20,7 @@ export const QUEUES = {
   ledgerReconcile: 'ledger-reconcile',
   cleanup: 'cleanup',
   paymentExpire: 'payment-expire',
+  subscriptionReminder: 'subscription-reminder',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

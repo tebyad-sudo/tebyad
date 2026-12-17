@@ -14,6 +14,9 @@ import { ClinicalModule } from './modules/clinical/clinical.module.js';
 import { ExamsModule } from './modules/exams/exams.module.js';
 import { FlashcardsModule } from './modules/flashcards/flashcards.module.js';
 import { CoursesModule } from './modules/courses/courses.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { SupportModule } from './modules/support/support.module.js';
+import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { StorageModule } from './modules/storage/storage.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -45,6 +48,9 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     FlashcardsModule,
     PaymentsModule,
     CoursesModule,
+    NotificationsModule,
+    SupportModule,
+    MaintenanceModule,
   ],
   providers: [
     // Order matters: rate limit -> authentication -> role check.

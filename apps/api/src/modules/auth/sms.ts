@@ -9,6 +9,8 @@ import { ENV, type Env } from '../../config/env.js';
 export interface SmsProvider {
   readonly name: string;
   sendOtp(mobile: string, code: string): Promise<void>;
+  /** Service messages (ticket answered, subscription ending). Short Persian text. */
+  sendText(mobile: string, text: string): Promise<void>;
 }
 
 /** Development only: prints the code to the server log. Refused in production by env validation. */
@@ -17,10 +19,17 @@ export class ConsoleSmsProvider implements SmsProvider {
   private readonly logger = new Logger('ConsoleSms');
   /** Last code per mobile, readable by e2e tests. */
   static readonly outbox = new Map<string, string>();
+  /** Last service text per mobile, readable by e2e tests. */
+  static readonly texts = new Map<string, string>();
 
   async sendOtp(mobile: string, code: string): Promise<void> {
     ConsoleSmsProvider.outbox.set(mobile, code);
     this.logger.log(`OTP for ${maskMobile(mobile)}: ${code}`);
+  }
+
+  async sendText(mobile: string, text: string): Promise<void> {
+    ConsoleSmsProvider.texts.set(mobile, text);
+    this.logger.log(`SMS to ${maskMobile(mobile)}: ${text}`);
   }
 }
 
@@ -48,11 +57,19 @@ export class SmsSender {
   constructor(@Inject(SMS_PROVIDERS) private readonly providers: SmsProvider[]) {}
 
   /** Returns the name of the provider that accepted the message. */
-  async sendOtp(mobile: string, code: string): Promise<string> {
+  sendOtp(mobile: string, code: string): Promise<string> {
+    return this.withFailover(mobile, (p) => p.sendOtp(mobile, code));
+  }
+
+  sendText(mobile: string, text: string): Promise<string> {
+    return this.withFailover(mobile, (p) => p.sendText(mobile, text));
+  }
+
+  private async withFailover(mobile: string, send: (p: SmsProvider) => Promise<void>): Promise<string> {
     let lastError: unknown;
     for (const p of this.providers) {
       try {
-        await p.sendOtp(mobile, code);
+        await send(p);
         return p.name;
       } catch (err) {
         lastError = err;

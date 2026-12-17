@@ -1,8 +1,9 @@
 # Local / single-server stack (architecture row 20: Docker Compose + Nginx).
 # Usage:  cp .env.example .env  (fill AUTH_PEPPER)  &&  docker compose up -d --build
 # Then open http://localhost:8080
-# Later additions (separate tasks): pg-boss worker, Gotenberg, embedding service,
-# WAL-G backups, Uptime Kuma, GlitchTip.
+# Services: db, migrate (one-shot), api (HTTP), worker (jobs: video, indexing, SMS,
+# reconcile), web (Next.js), gotenberg (certificate PDFs), nginx (entry point).
+# Later additions (separate tasks): embedding service, WAL-G backups, Uptime Kuma, GlitchTip.
 name: tebyad
 
 services:
@@ -43,8 +44,37 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 4000
       DATABASE_URL: postgres://${POSTGRES_USER:-tebyad}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-tebyad}
+      JOBS_MODE: send
+      STORAGE_DIR: /data/storage
+      GOTENBERG_URL: http://gotenberg:3000
+    volumes:
+      - storage:/data/storage
     depends_on:
       migrate: { condition: service_completed_successfully }
+
+  # Same image as the API, no HTTP. Scale with: docker compose up -d --scale worker=2
+  worker:
+    image: tebyad-api:local
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    env_file: .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgres://${POSTGRES_USER:-tebyad}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-tebyad}
+      JOBS_MODE: worker
+      STORAGE_DIR: /data/storage
+      GOTENBERG_URL: http://gotenberg:3000
+    volumes:
+      - storage:/data/storage
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    command: ["gotenberg", "--api-disable-health-check-logging"]
 
   web:
     image: tebyad-web:local
@@ -63,3 +93,4 @@ services:
 
 volumes:
   db-data:
+  storage:

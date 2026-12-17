@@ -17,6 +17,9 @@ RUN pnpm --filter @tebyad/shared build && pnpm --filter api build \
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
+# ffmpeg: HLS transcoding in the worker (same image runs api and worker)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /data/storage && chown node:node /data/storage
 WORKDIR /app
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /out/node_modules ./node_modules

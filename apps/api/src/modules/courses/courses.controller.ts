@@ -147,7 +147,7 @@ export class AdminCoursesController {
     @Body({ schema: videoMetaSchema }) dto: z.infer<typeof videoMetaSchema>,
   ) {
     if (!file) throw new ApiError(HttpStatus.BAD_REQUEST, 'FILE_REQUIRED', 'فایل ویدیو را انتخاب کنید');
-    if (!/^video\//.test(file.mimetype) && !/\.(mp4|mkv|mov|webm|avi)$/i.test(file.originalname)) {
+    if (!file.mimetype.startsWith('video/') && !/\.(mp4|mkv|mov|webm|avi)$/i.test(file.originalname)) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'INVALID_FILE', 'فقط فایل ویدیو پذیرفته می‌شود');
     }
     return this.svc.addVideo(dto, { path: file.path, originalname: file.originalname }, this.actor(auth, req));

@@ -1,0 +1,146 @@
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { InjectDb, type Db } from '../../db/database.module.js';
+import { notifications, pushSubscriptions, users } from '../../db/schema/index.js';
+import { SmsSender } from '../auth/sms.js';
+import { JobsService, QUEUES } from '../jobs/jobs.service.js';
+
+type Channel = 'sms' | 'web_push' | 'in_app';
+
+/**
+ * Message templates. Text is built on the server only from known fields, so a
+ * payload can never inject arbitrary SMS text. Keep SMS texts short (one part).
+ */
+export const TEMPLATES = {
+  ticket_reply: (p: Record<string, unknown>) => ({ title: 'پاسخ پشتیبانی', text: `طبیاد: به تیکت «${String(p['subject']).slice(0, 40)}» پاسخ داده شد.`, url: `/support/${String(p['ticketId'])}` }),
+  subscription_expiring: (p: Record<string, unknown>) => ({ title: 'پایان اشتراک', text: `طبیاد: اشتراک شما ${String(p['days'])} روز دیگر تمام می‌شود.`, url: '/plans' }),
+  payment_paid: (_p: Record<string, unknown>) => ({ title: 'پرداخت موفق', text: 'طبیاد: پرداخت شما با موفقیت انجام شد.', url: '/account' }),
+} as const;
+export type TemplateName = keyof typeof TEMPLATES;
+
+/** Web push behind an interface; a VAPID adapter is added once keys exist (architecture row 13). */
+export abstract class PushSender {
+  abstract send(subscription: { endpoint: string; keys: unknown }, message: { title: string; text: string; url: string }): Promise<'ok' | 'gone'>;
+}
+
+export class NoopPushSender extends PushSender {
+  private readonly log = new Logger('NoopPush');
+  async send(subscription: { endpoint: string }) {
+    this.log.debug(`push skipped (not configured) for ${new URL(subscription.endpoint).host}`);
+    return 'ok' as const;
+  }
+}
+
+/** SMS is the primary channel, web push secondary, plus an in-app inbox (architecture row 13). */
+@Injectable()
+export class NotificationsService implements OnModuleInit {
+  private readonly log = new Logger(NotificationsService.name);
+
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly jobs: JobsService,
+    private readonly sms: SmsSender,
+    private readonly push: PushSender,
+  ) {}
+
+  onModuleInit() {
+    this.jobs.handle(QUEUES.notificationSend, async (data) => {
+      await this.deliver(String(data['notificationId']));
+    });
+    this.jobs.handle(QUEUES.subscriptionReminder, async () => {
+      await this.remindExpiring();
+    }, '0 6 * * *');
+  }
+
+  /** Records the notification per channel; SMS and push are delivered by the worker. */
+  async notify(userId: string, template: TemplateName, payload: Record<string, unknown>, channels: Channel[] = ['in_app', 'sms']) {
+    const rows = await this.db
+      .insert(notifications)
+      .values(channels.map((channel) => ({ userId, channel, template, payload, status: channel === 'in_app' ? ('sent' as const) : ('queued' as const), sentAt: channel === 'in_app' ? new Date() : null })))
+      .returning({ id: notifications.id, channel: notifications.channel });
+    for (const r of rows) if (r.channel !== 'in_app') await this.jobs.send(QUEUES.notificationSend, { notificationId: r.id }, { singletonKey: r.id });
+    return rows;
+  }
+
+  async deliver(notificationId: string): Promise<void> {
+    const [n] = await this.db
+      .select({ n: notifications, mobile: users.mobile })
+      .from(notifications)
+      .innerJoin(users, eq(users.id, notifications.userId))
+      .where(eq(notifications.id, notificationId));
+    if (!n || n.n.status !== 'queued') return;
+    const msg = TEMPLATES[n.n.template as TemplateName]((n.n.payload ?? {}) as Record<string, unknown>);
+    try {
+      if (n.n.channel === 'sms') {
+        await this.sms.sendText(n.mobile, msg.text);
+      } else if (n.n.channel === 'web_push') {
+        const subs = await this.db.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.userId, n.n.userId), eq(pushSubscriptions.isActive, true)));
+        for (const s of subs) {
+          if ((await this.push.send(s, msg)) === 'gone') await this.db.update(pushSubscriptions).set({ isActive: false }).where(eq(pushSubscriptions.id, s.id));
+        }
+      }
+      await this.db.update(notifications).set({ status: 'sent', sentAt: new Date() }).where(eq(notifications.id, notificationId));
+    } catch (e) {
+      await this.db.update(notifications).set({ status: 'failed', error: String((e as Error).message).slice(0, 500) }).where(eq(notifications.id, notificationId));
+      throw e;
+    }
+  }
+
+  inbox(userId: string) {
+    return this.db
+      .select({ id: notifications.id, template: notifications.template, payload: notifications.payload, createdAt: notifications.createdAt, readAt: notifications.readAt })
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.channel, 'in_app')))
+      .orderBy(desc(notifications.createdAt))
+      .limit(100)
+      .then((rows) => rows.map((r) => ({ ...r, ...TEMPLATES[r.template as TemplateName]((r.payload ?? {}) as Record<string, unknown>) })));
+  }
+
+  async markRead(userId: string, id: string) {
+    await this.db
+      .update(notifications)
+      .set({ readAt: new Date(), status: 'read' })
+      .where(and(eq(notifications.id, id), eq(notifications.userId, userId), isNull(notifications.readAt)));
+    return { ok: true };
+  }
+
+  async subscribePush(userId: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+    await this.db
+      .insert(pushSubscriptions)
+      .values({ userId, endpoint: sub.endpoint, keys: sub.keys })
+      .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { userId, keys: sub.keys, isActive: true } });
+    return { ok: true };
+  }
+
+  async unsubscribePush(userId: string, endpoint: string) {
+    await this.db.update(pushSubscriptions).set({ isActive: false }).where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
+    return { ok: true };
+  }
+
+  /**
+   * Daily: users whose access ends in 3 days and who have no later period get one
+   * reminder (not repeated within 5 days). Trials included.
+   */
+  async remindExpiring(): Promise<number> {
+    const due = await this.db.execute<{ user_id: string }>(sql`
+      SELECT p.user_id FROM subscription_periods p
+      WHERE p.revoked_at IS NULL AND p.ends_at BETWEEN now() + interval '2 days' AND now() + interval '3 days'
+        AND NOT EXISTS (SELECT 1 FROM subscription_periods q WHERE q.user_id = p.user_id AND q.revoked_at IS NULL AND q.ends_at > p.ends_at)
+      GROUP BY p.user_id`);
+    const ids = due.rows.map((r) => r.user_id);
+    if (ids.length === 0) return 0;
+    const recent = await this.db
+      .select({ userId: notifications.userId })
+      .from(notifications)
+      .where(and(inArray(notifications.userId, ids), eq(notifications.template, 'subscription_expiring'), gt(notifications.createdAt, new Date(Date.now() - 5 * 86_400_000))));
+    const skip = new Set(recent.map((r) => r.userId));
+    let sent = 0;
+    for (const id of ids) {
+      if (skip.has(id)) continue;
+      await this.notify(id, 'subscription_expiring', { days: 3 });
+      sent++;
+    }
+    this.log.log(`expiry reminders queued: ${sent}`);
+    return sent;
+  }
+}
