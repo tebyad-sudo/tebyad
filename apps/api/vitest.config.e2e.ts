@@ -16,6 +16,8 @@ export default defineConfig({
       SMS_PROVIDERS: 'console',
       OTP_RESEND_COOLDOWN_SECONDS: '0',
       OTP_MAX_PER_HOUR: '1000',
+      RATE_LIMIT_PER_MINUTE: '100000',
+      JOBS_MODE: 'off',
     },
   },
 });

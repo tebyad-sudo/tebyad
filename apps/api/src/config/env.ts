@@ -26,6 +26,13 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   WEB_ORIGIN: z.string().default('http://localhost:3000'),
+  /** OpenAI-compatible embedding server (bge-m3, 1024 dims). Empty = keyword search only. */
+  EMBEDDING_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
+  EMBEDDING_MODEL: z.string().default('bge-m3'),
+  /** See modules/jobs/jobs.service.ts */
+  JOBS_MODE: z.enum(['worker', 'send', 'off']).default('send'),
+  /** Requests per minute per IP across the API. */
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
 });
 
 export type Env = z.infer<typeof envSchema>;

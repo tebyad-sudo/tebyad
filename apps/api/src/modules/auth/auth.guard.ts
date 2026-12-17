@@ -16,6 +16,8 @@ export const SESSION_COOKIE = 'tebyad_session';
 export interface AuthContext {
   userId: string;
   sessionId: string;
+  /** Filled by RolesGuard on admin routes. */
+  roles?: string[];
 }
 
 declare module 'express' {
