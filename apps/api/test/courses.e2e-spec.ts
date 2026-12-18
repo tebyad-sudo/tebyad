@@ -103,8 +103,11 @@ describe('courses (e2e)', () => {
     expect(plain[0]).toBe(0x47);
 
     // tampered or foreign tokens are refused
-    const forged = pb.body.url.replace(/\.[a-f0-9]{40}\//, `.${'0'.repeat(40)}/`);
+    const forged = pb.body.url.replace(/\.[A-Za-z0-9_-]{22}\//, `.${'A'.repeat(22)}/`);
+    expect(forged).not.toBe(pb.body.url);
     await http().get(forged).expect(403);
+    // the signature is bound to the video: same token on another video id is refused
+    await http().get(pb.body.url.replace(videoId, '00000000-0000-4000-8000-000000000000')).expect(403);
     await http().get(pb.body.url.replace(/master\.m3u8$/, '..%2Fsource.mp4')).expect(400);
   });
 

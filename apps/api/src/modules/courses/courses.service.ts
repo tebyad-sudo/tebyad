@@ -1,8 +1,9 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { evaluateCertificate } from '@tebyad/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { hmac, safeEqualHex } from '../../common/crypto.js';
+import { hmac } from '../../common/crypto.js';
+import { hlsLinkSignature } from './hls-link.js';
 import { ApiError } from '../../common/errors.js';
 import { ENV, type Env } from '../../config/env.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
@@ -141,7 +142,8 @@ export class CoursesService {
   // ------------------------------------------------------------ playback
 
   private sign(videoId: string, userId: string, exp: number) {
-    return hmac(this.env.AUTH_PEPPER, `hls:${videoId}:${userId}:${exp}`).slice(0, 40);
+    const secret = this.env.HLS_LINK_SECRET ?? hmac(this.env.AUTH_PEPPER, 'hls-link-secret');
+    return hlsLinkSignature(secret, videoId, userId, exp);
   }
 
   /**
@@ -153,7 +155,7 @@ export class CoursesService {
     const { video, courseId } = await this.videoWithCourse(videoId);
     await this.requireAccess(userId, courseId);
     const exp = Math.floor(Date.now() / 1000) + this.env.HLS_TOKEN_TTL_SECONDS;
-    const token = `${exp}.${userId}.${this.sign(videoId, userId, exp)}`;
+    const token = `${exp}.${userId}.${this.sign(videoId, userId, exp)}`; // see hlsLinkSignature
     const [u] = await this.db.select({ mobile: users.mobile }).from(users).where(eq(users.id, userId));
     const [progress] = await this.db
       .select({ lastPositionSeconds: videoProgress.lastPositionSeconds })
@@ -173,7 +175,10 @@ export class CoursesService {
     const [expStr, userId, sig] = token.split('.');
     const exp = Number(expStr);
     if (!userId || !sig || !Number.isInteger(exp) || exp < Date.now() / 1000) return false;
-    return /^[a-f0-9]{40}$/.test(sig) && safeEqualHex(sig, this.sign(videoId, userId, exp));
+    if (!/^[A-Za-z0-9_-]{22}$/.test(sig)) return false;
+    const expected = Buffer.from(this.sign(videoId, userId, exp));
+    const given = Buffer.from(sig);
+    return given.length === expected.length && timingSafeEqual(given, expected);
   }
 
   /**

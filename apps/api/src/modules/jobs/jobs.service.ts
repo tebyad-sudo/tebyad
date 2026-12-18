@@ -1,6 +1,7 @@
 import { Global, Inject, Injectable, Logger, Module, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { PgBoss } from 'pg-boss';
 import { ENV, type Env } from '../../config/env.js';
+import { ErrorReporter } from '../monitoring/error-reporter.js';
 
 /**
  * Background jobs on Postgres with pg-boss (architecture row 11: no Redis).
@@ -32,7 +33,10 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private boss: PgBoss | null = null;
   private readonly handlers = new Map<QueueName, { fn: Handler; cron?: string }>();
 
-  constructor(@Inject(ENV) private readonly env: Env) {}
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    private readonly reporter: ErrorReporter,
+  ) {}
 
   get mode() {
     return this.env.JOBS_MODE;
@@ -56,7 +60,15 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     if (!this.boss || this.env.JOBS_MODE !== 'worker') return;
     for (const [queue, { fn, cron }] of this.handlers) {
       await this.boss.work<Record<string, unknown>>(queue, async (jobs) => {
-        for (const job of jobs) await fn(job.data ?? {});
+        for (const job of jobs) {
+          try {
+            await fn(job.data ?? {});
+          } catch (err) {
+            // Reported, then rethrown so pg-boss retries with backoff.
+            this.reporter.report(err, { source: 'worker', job: queue });
+            throw err;
+          }
+        }
       });
       if (cron) await this.boss.schedule(queue, cron);
       this.logger.log(`worker started for ${queue}${cron ? ` (cron ${cron})` : ''}`);
@@ -83,6 +95,14 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     const h = this.handlers.get(queue);
     if (!h) throw new Error(`no handler for ${queue}`);
     await h.fn(data);
+  }
+
+  /** Queue sizes for /api/health/ready and monitoring (null when the queue is off). */
+  async backlog(): Promise<Record<string, number> | null> {
+    if (!this.boss) return null;
+    const out: Record<string, number> = {};
+    for (const q of Object.values(QUEUES)) out[q] = (await this.boss.getQueueStats(q)).reduce((n, s) => n + s.queuedCount, 0);
+    return out;
   }
 
   async onApplicationShutdown() {

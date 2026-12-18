@@ -71,6 +71,12 @@ const envSchema = z.object({
   PROFILE_GIFT_RIAL: z.coerce.bigint().nonnegative().default(0n),
   /** HLS playback links (DEC-043) expire after this; the player asks for a new one. */
   HLS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(7200),
+  /**
+   * Shared with Nginx (`secure_link_md5`) so it can serve HLS playlists and segments
+   * straight from disk (TASK-017). 32+ random chars; required in production.
+   * Empty in development/test = derived from AUTH_PEPPER (API-only serving).
+   */
+  HLS_LINK_SECRET: z.string().min(32).optional().or(z.literal('').transform(() => undefined)),
   /** Comma-separated output heights for HLS renditions. */
   VIDEO_RENDITIONS: z.string().regex(/^\d{3,4}(,\d{3,4})*$/).default('720,360'),
   /** A video counts as watched when this share of its length was actually played (DEC-042, open). */
@@ -79,6 +85,14 @@ const envSchema = z.object({
   CERTIFICATE_ATTEMPT_POLICY: z.enum(['best', 'last']).default('best'),
   /** Offline clinical library locks itself when the device has not synced for this many days (TASK-003). */
   OFFLINE_MAX_DAYS: z.coerce.number().int().min(1).max(60).default(14),
+  /** GlitchTip (Sentry-compatible) DSN for API, worker and browser errors. Empty = logs only. */
+  ERROR_TRACKER_DSN: z.string().url().optional().or(z.literal('').transform(() => undefined)),
+  /** /api/health/ready returns 503 above this many queued jobs in total. */
+  HEALTH_MAX_QUEUE_BACKLOG: z.coerce.number().int().min(1).default(5000),
+  /** Postgres connections per API/worker process. Sum over processes must stay below max_connections. */
+  DB_POOL_MAX: z.coerce.number().int().min(2).max(200).default(20),
+  /** Shown in error reports and /api/health; set by the deploy (e.g. git tag). */
+  APP_RELEASE: z.string().max(100).default('dev'),
   /** Web Push (VAPID). Generate once with `npx web-push generate-vapid-keys`. Empty = push off. */
   VAPID_PUBLIC_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
   VAPID_PRIVATE_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
@@ -101,6 +115,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.PAYMENT_GATEWAY === 'fake') {
     throw new Error('PAYMENT_GATEWAY must not be "fake" in production');
+  }
+  if (parsed.data.NODE_ENV === 'production' && !parsed.data.HLS_LINK_SECRET) {
+    throw new Error('HLS_LINK_SECRET is required in production (shared with Nginx secure_link)');
   }
   return parsed.data;
 }

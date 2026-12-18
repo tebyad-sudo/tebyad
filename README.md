@@ -21,7 +21,7 @@ docker-compose.yml
 پیش‌نیاز: Node.js 22، pnpm 10، و Docker (یا PostgreSQL 16 با افزونه pgvector).
 
 ```bash
-cp .env.example .env                 # AUTH_PEPPER و POSTGRES_PASSWORD را پر کنید
+cp .env.example .env                 # AUTH_PEPPER، POSTGRES_PASSWORD و HLS_LINK_SECRET را پر کنید (openssl rand -hex 32)
 pnpm install
 pnpm build:shared
 

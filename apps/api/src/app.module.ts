@@ -10,6 +10,7 @@ import { AuditModule } from './modules/audit/audit.service.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AssistantModule } from './modules/assistant/assistant.module.js';
 import { CalculatorsModule } from './modules/calculators/calculators.module.js';
+import { MonitoringModule } from './modules/monitoring/monitoring.module.js';
 import { JobsModule } from './modules/jobs/jobs.service.js';
 import { AuthGuard } from './modules/auth/auth.guard.js';
 import { AuthModule } from './modules/auth/auth.module.js';
@@ -33,6 +34,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     ConfigModule,
     DatabaseModule,
     AuditModule,
+    MonitoringModule,
     JobsModule,
     StorageModule,
     ThrottlerModule.forRootAsync({

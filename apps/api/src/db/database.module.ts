@@ -17,7 +17,16 @@ export const InjectDb = () => Inject(DB);
     {
       provide: PG_POOL,
       inject: [ENV],
-      useFactory: (env: Env) => new Pool({ connectionString: env.DATABASE_URL, max: 10 }),
+      useFactory: (env: Env) =>
+        new Pool({
+          connectionString: env.DATABASE_URL,
+          max: env.DB_POOL_MAX,
+          idleTimeoutMillis: 30_000,
+          connectionTimeoutMillis: 5_000,
+          // A runaway query must not hold a connection forever (admin reports, bad plans).
+          statement_timeout: 30_000,
+          application_name: 'tebyad',
+        }),
     },
     {
       provide: DB,

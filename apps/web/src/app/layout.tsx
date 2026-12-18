@@ -4,6 +4,7 @@ import "@fontsource-variable/vazirmatn";
 import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
 import { ServiceWorkerRegister } from "@/components/sw-register";
+import { ClientErrorReporter } from "@/components/error-reporter";
 
 export const metadata: Metadata = {
   title: { default: "طبیاد", template: "%s | طبیاد" },
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </nav>
         </footer>
         <ServiceWorkerRegister />
+        <ClientErrorReporter />
       </body>
     </html>
   );
