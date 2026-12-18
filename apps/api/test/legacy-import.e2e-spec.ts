@@ -213,6 +213,11 @@ describe('legacy import (e2e, fake data)', () => {
     await http().post(`/api/videos/${vids.rows[0]!.id}/playback`).set(bearer(stranger.token)).expect(200);
     await http().post(`/api/videos/${vids.rows[1]!.id}/playback`).set(bearer(stranger.token)).expect(402);
     await db.execute(sql`UPDATE courses SET is_published = false WHERE id = ${courseId}`);
+
+    // Imported prices are bigint: the admin list must still serialize (price as a Rial string).
+    const content = await loginAsAdmin(app, ['content_admin']);
+    const list = await http().get('/api/admin/courses').set(bearer(content.token)).expect(200);
+    expect(list.body.find((c: { id: string }) => c.id === courseId).priceRial).toBe('500000');
   });
 
   it('clinical orders become published articles with Persian sections; images point to the new route', async () => {

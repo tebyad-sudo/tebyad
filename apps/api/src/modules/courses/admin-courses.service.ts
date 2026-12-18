@@ -12,6 +12,11 @@ import { videoKeys } from './video-transcoder.js';
 
 type Actor = { userId: string; ip: string | null };
 
+/** Money is bigint in the database; JSON gets a string (same as payments and wallet). */
+function courseView<T extends { priceRial: bigint | null }>(c: T) {
+  return { ...c, priceRial: c.priceRial?.toString() ?? null };
+}
+
 /** Content admin: courses, chapters, video uploads (→ transcode job), quizzes, manual enrollment. */
 @Injectable()
 export class AdminCoursesService {
@@ -26,8 +31,8 @@ export class AdminCoursesService {
     return { actorUserId: a.userId, ip: a.ip };
   }
 
-  list() {
-    return this.db.select().from(courses).orderBy(desc(courses.createdAt));
+  async list() {
+    return (await this.db.select().from(courses).orderBy(desc(courses.createdAt))).map(courseView);
   }
 
   /** Full tree for the editor, including videos that are still processing or failed. */
@@ -38,7 +43,7 @@ export class AdminCoursesService {
     const ids = chapters.map((c) => c.id);
     const videos = ids.length ? await this.db.select().from(courseVideos).where(inArray(courseVideos.chapterId, ids)).orderBy(asc(courseVideos.sortOrder)) : [];
     const qz = await this.db.select().from(quizzes).where(eq(quizzes.courseId, id));
-    return { ...course, chapters: chapters.map((c) => ({ ...c, videos: videos.filter((v) => v.chapterId === c.id) })), quizzes: qz };
+    return { ...courseView(course), chapters: chapters.map((c) => ({ ...c, videos: videos.filter((v) => v.chapterId === c.id) })), quizzes: qz };
   }
 
   private clean(input: CourseInput) {
@@ -49,7 +54,7 @@ export class AdminCoursesService {
     const [row] = await this.db.insert(courses).values(this.clean(input)).onConflictDoNothing().returning();
     if (!row) throw new ApiError(HttpStatus.CONFLICT, 'COURSE_SLUG_EXISTS', 'دوره‌ای با این نشانی وجود دارد');
     await this.audit.log({ ...this.who(actor), action: 'course.create', entityType: 'course', entityId: row.id, after: row });
-    return row;
+    return courseView(row);
   }
 
   async update(id: string, input: CourseInput, actor: Actor) {
@@ -57,7 +62,7 @@ export class AdminCoursesService {
     if (!before) throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
     const [after] = await this.db.update(courses).set(this.clean(input)).where(eq(courses.id, id)).returning();
     await this.audit.log({ ...this.who(actor), action: 'course.update', entityType: 'course', entityId: id, before, after });
-    return after!;
+    return courseView(after!);
   }
 
   async addChapter(courseId: string, title: string, sortOrder: number, actor: Actor) {

@@ -30,7 +30,6 @@ export const courses = pgTable(
     /** Null = only available through subscription. Relationship single course vs subscription is still open. */
     priceRial: rial('price_rial'),
     /** DEC-042: certificate needs total quiz score strictly above this percent. */
-    /** Storage key of the cover image, null = default cover. */
     /** URL path of the cover image, served by the API (e.g. /api/media/legacy/...). */
     coverPath: text('cover_path'),
     certificateThresholdPercent: integer('certificate_threshold_percent').notNull().default(50),
