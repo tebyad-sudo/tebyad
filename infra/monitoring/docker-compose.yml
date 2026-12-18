@@ -1,0 +1,64 @@
+# Monitoring stack (architecture row 21). Runs on a SEPARATE small server so it still
+# reports when the main server is down.
+#   cp .env.example .env   (fill the secrets)   &&   docker compose up -d
+# Uptime Kuma: http://<server>:3001  (first visit creates the admin account)
+# GlitchTip:   http://<server>:8000  (create an organization + project, copy its DSN into
+#              ERROR_TRACKER_DSN of the main server's .env)
+# Put both behind TLS (Nginx/Caddy on this server) before exposing them publicly.
+name: tebyad-monitoring
+
+x-glitchtip: &glitchtip
+  image: glitchtip/glitchtip:v5.1
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgres://glitchtip:${GLITCHTIP_DB_PASSWORD:?set GLITCHTIP_DB_PASSWORD}@glitchtip-db:5432/glitchtip
+    REDIS_URL: redis://glitchtip-valkey:6379/0
+    SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?set GLITCHTIP_SECRET_KEY}
+    GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-http://localhost:8000}
+    DEFAULT_FROM_EMAIL: ${GLITCHTIP_FROM_EMAIL:-alerts@example.com}
+    EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+    # First admin: docker compose run --rm glitchtip-migrate ./manage.py createsuperuser
+    ENABLE_USER_REGISTRATION: "false"
+    ENABLE_ORGANIZATION_CREATION: "false"
+    # Keep events 30 days (they are scrubbed of personal data by the API before sending).
+    GLITCHTIP_MAX_EVENT_LIFE_DAYS: "30"
+  depends_on: [glitchtip-db, glitchtip-valkey]
+
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    restart: unless-stopped
+    ports: ["3001:3001"]
+    volumes: [uptime-kuma:/app/data]
+
+  glitchtip-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: ${GLITCHTIP_DB_PASSWORD}
+      POSTGRES_DB: glitchtip
+    volumes: [glitchtip-db:/var/lib/postgresql/data]
+
+  # Celery queue for GlitchTip only (the main Tebyad stack does not use Redis).
+  glitchtip-valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+
+  glitchtip-web:
+    <<: *glitchtip
+    ports: ["8000:8080"]  # GlitchTip v5 listens on 8080 inside the container
+
+  # Processes incoming events and cleanup jobs.
+  glitchtip-worker:
+    <<: *glitchtip
+    command: ./bin/run-celery-with-beat.sh
+
+  glitchtip-migrate:
+    <<: *glitchtip
+    restart: "no"
+    command: ./bin/run-migrate.sh
+
+volumes:
+  uptime-kuma:
+  glitchtip-db:

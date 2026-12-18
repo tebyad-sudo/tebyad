@@ -1,0 +1,72 @@
+# Single entry point (architecture row 20). TLS is terminated here in production;
+# add the certificate config on the server, never commit private keys.
+#
+# This is a template: the nginx image replaces ${HLS_LINK_SECRET} from the
+# environment at start-up (/etc/nginx/templates -> /etc/nginx/conf.d). Every
+# other $name below is an Nginx variable and is left alone.
+server {
+  listen 80;
+  server_name _;
+  client_max_body_size 50m;
+
+  # Security headers (OWASP Top 10 baseline, architecture row 19)
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy strict-origin-when-cross-origin always;
+  add_header X-Frame-Options SAMEORIGIN always;
+
+  # Large uploads (course videos, Anki packages) only for admin upload routes;
+  # streamed to the API without buffering the whole body in Nginx.
+  location ~ ^/api/admin/(courses/videos|flashcards/import)$ {
+    client_max_body_size 8g;
+    proxy_request_buffering off;
+    proxy_read_timeout 600s;
+    proxy_pass http://api:4000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+
+  # HLS playlists and segments straight from the storage volume (TASK-017), so
+  # concurrent playback does not load the API. The link is checked here with the
+  # same signature the API makes (apps/api/src/modules/courses/hls-link.ts):
+  #   /api/media/hls/<videoId>/<exp>.<userId>.<md5>/<file>
+  # The AES key (enc.key) does not match this location and goes to the API, which
+  # keeps it outside the hls/ folder. Remote (S3) storage would need a different setup.
+  location ~ "^/api/media/hls/(?<hls_video>[0-9a-f-]{36})/(?<hls_exp>[0-9]{1,12})\.(?<hls_user>[0-9a-f-]{36})\.(?<hls_sig>[A-Za-z0-9_-]{22})/(?<hls_file>master\.m3u8|v[0-9]{1,2}\.m3u8|v[0-9]{1,2}_[0-9]{4,5}\.ts)$" {
+    secure_link $hls_sig,$hls_exp;
+    secure_link_md5 "$hls_exp$hls_video$hls_user ${HLS_LINK_SECRET}";
+    # "" = bad signature, "0" = expired. Same answer as the API for both.
+    if ($secure_link = "") { return 403; }
+    if ($secure_link = "0") { return 403; }
+    root /data/storage;
+    try_files /videos/$hls_video/hls/$hls_file =404;
+    types {
+      application/vnd.apple.mpegurl m3u8;
+      video/mp2t ts;
+    }
+    add_header Cache-Control "private, no-store" always;
+    add_header X-Content-Type-Options nosniff always;
+    access_log off;
+  }
+
+  # Everything else under /api/media/hls/ (the AES key, malformed links): the API decides.
+  location /api/media/hls/ {
+    proxy_pass http://api:4000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location /api/ {
+    proxy_pass http://api:4000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+
+  location / {
+    proxy_pass http://web:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
