@@ -1,5 +1,6 @@
 import {
   index,
+  primaryKey,
   integer,
   jsonb,
   pgEnum,
@@ -79,8 +80,44 @@ export const legacyPurchases = pgTable(
     purchasedAt: timestamp('purchased_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     raw: jsonb('raw').notNull(),
+    /** What the purchase grants in the new system, resolved at import time (null = history only). */
+    targetEntity: text('target_entity'),
+    targetId: uuid('target_id'),
     appliedAt: timestamp('applied_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('legacy_purchases_user_idx').on(t.legacyUserId)],
+  (t) => [index('legacy_purchases_user_idx').on(t.legacyUserId), uniqueIndex('legacy_purchases_legacy_id_uq').on(t.legacyPurchaseId)],
+);
+
+/**
+ * Every row of every collection of the previous system, as exported (minus
+ * secrets such as passwords and device tokens). Nothing is lost even when a
+ * collection has no counterpart yet (podcasts, books, comments, ...).
+ */
+export const legacyRecords = pgTable(
+  'legacy_records',
+  {
+    id: id(),
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => legacyImportBatches.id),
+    collection: text('collection').notNull(),
+    legacyId: text('legacy_id').notNull(),
+    data: jsonb('data').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('legacy_records_collection_id_uq').on(t.collection, t.legacyId)],
+);
+
+/** Legacy id -> new row, so re-running an import updates instead of duplicating. */
+export const legacyIdMap = pgTable(
+  'legacy_id_map',
+  {
+    collection: text('collection').notNull(),
+    legacyId: text('legacy_id').notNull(),
+    entity: text('entity').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.collection, t.legacyId, t.entity] }), index('legacy_id_map_entity_idx').on(t.entity, t.entityId)],
 );

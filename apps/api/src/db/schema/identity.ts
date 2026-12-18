@@ -38,6 +38,8 @@ export const users = pgTable(
     /** Free text until the owner gives the fixed list (open question). */
     academicLevel: text('academic_level'),
     university: text('university'),
+    /** Field of study (رشته), e.g. پزشکی / پرستاری. Carried over from the previous system. */
+    major: text('major'),
     /** Set when required profile fields are filled. Gates AI assistant (DEC-025) and profile gift (DEC-052). */
     profileCompletedAt: timestamp('profile_completed_at', { withTimezone: true }),
     /** DEC-013: no hard delete, only deactivate. */

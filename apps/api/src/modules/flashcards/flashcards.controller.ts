@@ -42,6 +42,12 @@ export class FlashcardsController {
     private readonly storage: StorageProvider,
   ) {}
 
+  /** Shelves of decks (e.g. by field of study), as arranged in the previous system. */
+  @Get('groups')
+  groups() {
+    return this.svc.listGroups();
+  }
+
   @Get('decks')
   decks(@CurrentAuth() auth: AuthContext) {
     return this.svc.listDecks(auth.userId);
@@ -53,7 +59,7 @@ export class FlashcardsController {
     @Param('id', { schema: z.uuid() }) id: string,
     @Query({ schema: studyQuerySchema }) q: z.infer<typeof studyQuerySchema>,
   ) {
-    await this.access.requireActive(auth.userId);
+    await this.access.requireDeck(auth.userId, id);
     return this.svc.study(auth.userId, id, q.limit, q.newLimit);
   }
 
@@ -64,7 +70,7 @@ export class FlashcardsController {
     @Param('id', { schema: z.uuid() }) id: string,
     @Query({ schema: cardsPageQuerySchema }) q: z.infer<typeof cardsPageQuerySchema>,
   ) {
-    await this.access.requireActive(auth.userId);
+    await this.access.requireDeck(auth.userId, id);
     return this.svc.cardsPage(auth.userId, id, q.after, q.limit);
   }
 
@@ -76,8 +82,11 @@ export class FlashcardsController {
   @Post('reviews')
   @HttpCode(HttpStatus.OK)
   async reviews(@CurrentAuth() auth: AuthContext, @Body({ schema: reviewBatchSchema }) dto: ReviewBatch) {
-    await this.access.requireActive(auth.userId);
-    return this.svc.syncReviews(auth.userId, dto);
+    const owned = await this.access.ownedDecksUnlessActive(auth.userId);
+    if (owned && owned.length === 0) {
+      throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'SUBSCRIPTION_REQUIRED', 'برای استفاده از این بخش اشتراک فعال لازم است');
+    }
+    return this.svc.syncReviews(auth.userId, dto, owned);
   }
 
   /** Card images/audio. Logged-in only; file names are content hashes so they cache forever. */

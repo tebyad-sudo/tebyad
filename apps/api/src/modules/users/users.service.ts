@@ -3,7 +3,8 @@ import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { ENV, type Env } from '../../config/env.js';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { legacyUsers, subscriptionPeriods, userRoles, users } from '../../db/schema/index.js';
+import { subscriptionPeriods, userRoles, users } from '../../db/schema/index.js';
+import { LegacyApplier } from '../../legacy/applier.js';
 import { LedgerService } from '../wallet/ledger.service.js';
 import type { UpdateProfileDto } from './users.schemas.js';
 
@@ -20,9 +21,9 @@ export class UsersService {
   /**
    * First successful OTP for a mobile creates the account:
    * - a full-access trial period of TRIAL_DAYS (DEC-010)
-   * - a link to the previous system's record with the same mobile (DEC-060).
-   *   Applying the legacy purchases is a separate, owner-approved step
-   *   (docs/engineering/legacy-import.md).
+   * - the previous system's record with the same mobile is linked and what it
+   *   bought (remaining membership, decks, video courses) is applied (DEC-060,
+   *   docs/engineering/legacy-import.md).
    */
   async findOrCreateByMobile(mobile: string): Promise<{ user: UserRow; isNew: boolean }> {
     const [existing] = await this.db.select().from(users).where(eq(users.mobile, mobile)).limit(1);
@@ -44,10 +45,8 @@ export class UsersService {
           endsAt: new Date(now.getTime() + this.env.TRIAL_DAYS * 24 * 60 * 60 * 1000),
         });
       }
-      await tx
-        .update(legacyUsers)
-        .set({ matchedUserId: created.id, matchedAt: new Date() })
-        .where(and(eq(legacyUsers.mobile, mobile), isNull(legacyUsers.matchedUserId)));
+      // Carry over what this mobile bought in the previous system (DEC-060).
+      await new LegacyApplier().apply(tx, created.id, mobile);
       return { user: created, isNew: true };
     });
   }

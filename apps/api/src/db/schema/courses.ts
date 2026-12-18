@@ -30,6 +30,9 @@ export const courses = pgTable(
     /** Null = only available through subscription. Relationship single course vs subscription is still open. */
     priceRial: rial('price_rial'),
     /** DEC-042: certificate needs total quiz score strictly above this percent. */
+    /** Storage key of the cover image, null = default cover. */
+    /** URL path of the cover image, served by the API (e.g. /api/media/legacy/...). */
+    coverPath: text('cover_path'),
     certificateThresholdPercent: integer('certificate_threshold_percent').notNull().default(50),
     isPublished: boolean('is_published').notNull().default(false),
     createdAt: createdAt(),
@@ -52,7 +55,8 @@ export const courseChapters = pgTable(
   (t) => [index('course_chapters_course_idx').on(t.courseId, t.sortOrder)],
 );
 
-export const videoStatus = pgEnum('video_status', ['uploaded', 'processing', 'ready', 'failed']);
+/** `awaiting_source`: metadata imported from the previous system, video file not transferred yet. */
+export const videoStatus = pgEnum('video_status', ['uploaded', 'processing', 'ready', 'failed', 'awaiting_source']);
 
 /** Self-hosted HLS (architecture row 12). `hlsPath` is relative to the protected media root. */
 export const courseVideos = pgTable(
@@ -67,6 +71,9 @@ export const courseVideos = pgTable(
     sourcePath: text('source_path'),
     hlsPath: text('hls_path'),
     status: videoStatus('status').notNull().default('uploaded'),
+    /** Free sample episode: playable without subscription or enrollment (legacy «دمو»). */
+    isFreePreview: boolean('is_free_preview').notNull().default(false),
+    description: text('description'),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

@@ -46,7 +46,7 @@ export class CoursesService {
 
   list() {
     return this.db
-      .select({ id: courses.id, slug: courses.slug, title: courses.title, description: courses.description })
+      .select({ id: courses.id, slug: courses.slug, title: courses.title, description: courses.description, coverUrl: courses.coverPath })
       .from(courses)
       .where(eq(courses.isPublished, true))
       .orderBy(asc(courses.title));
@@ -94,6 +94,8 @@ export class CoursesService {
               chapterId: courseVideos.chapterId,
               title: courseVideos.title,
               durationSeconds: courseVideos.durationSeconds,
+              isFreePreview: courseVideos.isFreePreview,
+              description: courseVideos.description,
               lastPositionSeconds: videoProgress.lastPositionSeconds,
               completedAt: videoProgress.completedAt,
             })
@@ -111,6 +113,7 @@ export class CoursesService {
       slug: course.slug,
       title: course.title,
       description: course.description,
+      coverUrl: course.coverPath,
       hasAccess: await this.hasAccess(userId, course.id),
       chapters: chapters.map((ch) => ({
         ...ch,
@@ -153,7 +156,8 @@ export class CoursesService {
    */
   async playback(userId: string, videoId: string) {
     const { video, courseId } = await this.videoWithCourse(videoId);
-    await this.requireAccess(userId, courseId);
+    // Free sample episodes (legacy «دمو») play for every logged-in user.
+    if (!video.isFreePreview) await this.requireAccess(userId, courseId);
     const exp = Math.floor(Date.now() / 1000) + this.env.HLS_TOKEN_TTL_SECONDS;
     const token = `${exp}.${userId}.${this.sign(videoId, userId, exp)}`; // see hlsLinkSignature
     const [u] = await this.db.select({ mobile: users.mobile }).from(users).where(eq(users.id, userId));
@@ -188,7 +192,7 @@ export class CoursesService {
    */
   async progress(userId: string, videoId: string, dto: { positionSeconds: number; secondsWatched: number }) {
     const { video, courseId } = await this.videoWithCourse(videoId);
-    await this.requireAccess(userId, courseId);
+    if (!video.isFreePreview) await this.requireAccess(userId, courseId);
     const duration = video.durationSeconds ?? 0;
     const position = Math.min(dto.positionSeconds, duration);
     return this.db.transaction(async (tx) => {

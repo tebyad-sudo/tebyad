@@ -24,6 +24,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { SupportModule } from './modules/support/support.module.js';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
+import { LegacyModule } from './modules/legacy/legacy-media.controller.js';
 import { StorageModule } from './modules/storage/storage.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -47,6 +48,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
       }),
     }),
     HealthModule,
+    LegacyModule,
     AuthModule,
     UsersModule,
     ClinicalModule,

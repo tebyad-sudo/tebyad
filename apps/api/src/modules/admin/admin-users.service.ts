@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { toEnglishDigits } from '@tebyad/shared';
-import { and, count, desc, eq, ilike, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { adminMfa, payments, sessions, supportTickets, userRoles, users } from '../../db/schema/index.js';
+import { adminMfa, legacyPurchases, legacyUsers, payments, sessions, supportTickets, userRoles, users } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AdminRole } from '../auth/roles.js';
 import { SessionService } from '../auth/session.service.js';
@@ -70,8 +70,10 @@ export class AdminUsersService {
       .select({ openTickets: count() })
       .from(supportTickets)
       .where(and(eq(supportTickets.userId, userId), sql`${supportTickets.status} <> 'closed'`))) as [{ openTickets: number }];
+    const legacy = await this.legacyHistory(userId);
     return {
       ...profile,
+      legacy,
       status: u!.status,
       createdAt: u!.createdAt,
       deactivatedAt: u!.deactivatedAt,
@@ -80,6 +82,54 @@ export class AdminUsersService {
       mfaEnrolled: !!mfa,
       recentPayments: recentPayments.map((p) => ({ ...p, amountRial: p.amountRial.toString() })),
       openTickets,
+    };
+  }
+
+  /**
+   * What this account had in the previous system (DEC-060), for support: the
+   * imported record and every purchase or payment, and what each became here.
+   */
+  private async legacyHistory(userId: string) {
+    const recs = await this.db
+      .select({ id: legacyUsers.id, legacyId: legacyUsers.legacyId, matchedAt: legacyUsers.matchedAt, raw: legacyUsers.raw })
+      .from(legacyUsers)
+      .where(eq(legacyUsers.matchedUserId, userId));
+    if (recs.length === 0) return null;
+    const items = await this.db
+      .select({
+        itemType: legacyPurchases.itemType,
+        itemRef: legacyPurchases.itemRef,
+        amountRial: legacyPurchases.amountRial,
+        purchasedAt: legacyPurchases.purchasedAt,
+        expiresAt: legacyPurchases.expiresAt,
+        targetEntity: legacyPurchases.targetEntity,
+        appliedAt: legacyPurchases.appliedAt,
+        raw: legacyPurchases.raw,
+      })
+      .from(legacyPurchases)
+      .where(
+        inArray(
+          legacyPurchases.legacyUserId,
+          recs.map((r) => r.id),
+        ),
+      )
+      .orderBy(desc(legacyPurchases.purchasedAt))
+      .limit(500);
+    const pick = (raw: unknown, keys: string[]) => {
+      const o = (raw ?? {}) as Record<string, unknown>;
+      return Object.fromEntries(keys.filter((k) => o[k] !== undefined && o[k] !== null).map((k) => [k, o[k]]));
+    };
+    return {
+      records: recs.map((r) => ({
+        legacyId: r.legacyId,
+        matchedAt: r.matchedAt,
+        ...pick(r.raw, ['Major', 'University', 'Grade', 'StartDate', 'EndDate', 'Date', 'Point', 'Device']),
+      })),
+      purchases: items.map((p) => ({
+        ...p,
+        amountRial: p.amountRial?.toString() ?? null,
+        raw: pick(p.raw, ['status', 'statusNumber', 'refId']),
+      })),
     };
   }
 

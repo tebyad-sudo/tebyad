@@ -23,7 +23,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "loadtest:seed": "tsx src/db/loadtest-seed.ts"
+    "loadtest:seed": "tsx src/db/loadtest-seed.ts",
+    "legacy:import": "tsx src/db/legacy-import.ts",
+    "legacy:media": "tsx src/db/legacy-media.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -40,6 +42,7 @@
     "pg": "^8.23.1",
     "pg-boss": "^12.42.2",
     "qrcode": "^1.5.4",
+    "read-excel-file": "9.3.29",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "sanitize-html": "^2.19.0",
@@ -70,6 +73,7 @@
     "tsx": "^4.23.16",
     "typescript": "^6.0.2",
     "vite": "^8.0.0",
-    "vitest": "^4.1.2"
+    "vitest": "^4.1.2",
+    "write-excel-file": "^4.1.18"
   }
 }
