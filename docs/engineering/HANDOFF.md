@@ -1,6 +1,6 @@
 # راهنمای تحویل و ادامه کار (برای Antigravity و هر توسعه‌دهنده بعدی)
 
-نسخه سند: `v1.0` · کد: `0.3.0` · ۲۰۲۶-۱۲-۱۸ · نویسنده: Claude
+نسخه سند: `v1.0` · کد: `0.4.0` · ۲۰۲۶-۱۲-۱۸ · نویسنده: Claude
 
 این سند نقطه شروع است. هدف: در کمتر از یک ساعت بدانید **چه ساخته شده، چطور، با چه قواعدی، و چه مانده**. کد و کامنت‌ها
 انگلیسی‌اند؛ اسناد فارسی. قواعد الزامی عامل‌ها در [`/AGENTS.md`](../../AGENTS.md) است و بر این سند مقدم است.
@@ -45,6 +45,7 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 | پشتیبانی و اعلان | `support`، `notifications` | `app/support` | `support-notifications.md` | `support` |
 | امنیت ادمین | `admin`، `auth/roles.ts`، `ratelimit` | `app/admin/*` | `admin-security.md` | `admin` |
 | پایش و سلامت | `monitoring`، `health` | `app/error.tsx`، `lib/report-error.ts` | `operations.md` §۷ | `monitoring` |
+| انتقال سامانه قبلی | `src/legacy/*` (نگاشت، خواندن اکسل، importer، applier)، `src/db/legacy-*.ts`، `modules/legacy` (سرو رسانه) | `app/admin/users-admin.tsx` (سابقه) | `legacy-import.md`، ADR-0014 | `legacy-import` |
 | زیرساخت مشترک | `jobs` (pg-boss)، `audit`، `storage`، `maintenance` | — | `architecture.md` | — |
 | منطق خالص مشترک | `packages/shared/src` (نمره آزمون، SM-2، گواهی، پول، فارسی، ماشین‌حساب) | همان | — | `*.spec.ts` |
 | زیرساخت | `docker-compose.yml`، `infra/postgres` (WAL-G)، `infra/nginx/templates`، `infra/monitoring` | | `operations.md` | — |
@@ -89,7 +90,7 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 | پیامک واقعی (دو ارائه‌دهنده) | انتخاب ارائه‌دهنده‌ها، قالب پیامک OTP (`Q-031`) | `auth/sms.ts` | کلاس `implements SmsProvider` (`sendOtp`، `sendText`)؛ `case` در `createSmsProviders`؛ `SMS_PROVIDERS=a,b` (جابه‌جایی خودکار در `SmsSender` آماده است) |
 | مدل زبانی دستیار | ارائه‌دهنده (`Q-032`) | `.env`: `LLM_BASE_URL`، `LLM_API_KEY`، `LLM_MODEL` | اگر سازگار با OpenAI باشد هیچ کدی لازم نیست؛ وگرنه `extends LlmClient` در `assistant/llm.ts` |
 | کلید VAPID پوش | فقط تولید روی سرور | `.env` | `npx web-push generate-vapid-keys` |
-| فایل کاربران نسخه قبل | فایل و اجازه مالک (`Q-020`، `TASK-013`) | جداول `legacy_*`؛ [`legacy-import.md`](legacy-import.md) | اسکریپت ورود + گزارش اعتبارسنجی؛ **فایل هرگز وارد git نشود** |
+| انتقال سامانه قبلی | ✅ کد آماده و آزموده (`TASK-013`)؛ منتظر **اجازه مالک برای اجرا روی سرور** و **فایل‌های رسانه سرور قبلی** | `src/legacy/*`، `pnpm --filter api legacy:import` و `legacy:media`؛ [`legacy-import.md`](legacy-import.md) | اجرای دو فرمان روی سرور پس از پشتیبان‌گیری؛ نام‌گذاری کانال‌های طب‌تیوب بی‌مشخصات و انتشار دوره‌ها در پنل؛ **خروجی هرگز وارد git نشود** |
 | ورود انبوه سؤال از Word | نمونه فایل (`Q-021`، `TASK-020`) | الگوی `clinical/word-import.ts` | تجزیه‌گر سؤال/گزینه/پاسخ |
 | ذخیره‌ساز فایل S3 | تصمیم (اختیاری) | `storage/storage.ts` | `extends StorageProvider`؛ بازطراحی سرو HLS (ADR-0012) |
 | مقادیر کسب‌وکار | تصمیم مالک | `.env` | `PROFILE_GIFT_RIAL` (۰)، `WALLET_TOPUP_MIN/MAX_RIAL`، `CERTIFICATE_ATTEMPT_POLICY` (best)، `VIDEO_COMPLETE_RATIO` (۰٫۹۵)، `VIDEO_RENDITIONS` (۷۲۰،۳۶۰)، `ASSISTANT_DAILY_LIMIT` (۲۰)، `OFFLINE_MAX_DAYS` (۱۴)، فهرست مقطع تحصیلی (اکنون متن آزاد) |

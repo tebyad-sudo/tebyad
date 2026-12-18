@@ -88,6 +88,7 @@
 | exams | `GET` | `/api/admin/questions/:id` | نقش: content_admin |  |
 | exams | `POST` | `/api/admin/questions` | نقش: content_admin |  |
 | exams | `PUT` | `/api/admin/questions/:id` | نقش: content_admin |  |
+| flashcards | `GET` | `/api/flashcards/groups` | ورود | Shelves of decks (e.g. by field of study), as arranged in the previous system. |
 | flashcards | `GET` | `/api/flashcards/decks` | ورود |  |
 | flashcards | `GET` | `/api/flashcards/decks/:id/study` | ورود |  |
 | flashcards | `GET` | `/api/flashcards/decks/:id/cards` | ورود | Offline download, page by page. |
@@ -99,6 +100,7 @@
 | flashcards | `POST` | `/api/admin/flashcards/import` | نقش: content_admin |  |
 | health | `GET` | `/api/health` | عمومی | Liveness: process up and database reachable. Cheap; Docker/Nginx call it often. |
 | health | `GET` | `/api/health/ready` | عمومی | Readiness/detail for Uptime Kuma: DB latency, connection pool use and job backlog. 503 when the DB is down or the backlog passes HEALTH_MAX_ |
+| legacy | `GET` | `/api/media/legacy/*path` | ورود |  |
 | monitoring | `POST` | `/api/telemetry/client-error` | عمومی |  |
 | notifications | `GET` | `/api/notifications/push-config` | عمومی |  |
 | notifications | `GET` | `/api/me/notifications` | ورود |  |
@@ -134,4 +136,4 @@
 | users | `PATCH` | `/api/me` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 133 routes -->
+<!-- 135 routes -->

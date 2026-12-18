@@ -19,3 +19,4 @@
 | [ADR-0011](0011-postgres-rate-limit-store.md) | ذخیره‌ساز محدودیت نرخ در Postgres | پذیرفته‌شده |
 | [ADR-0012](0012-nginx-secure-link-hls.md) | سرو HLS با Nginx secure_link | پذیرفته‌شده (پیامد ADR-0005 را جایگزین می‌کند) |
 | [ADR-0013](0013-declarative-calculators-and-sdk-free-telemetry.md) | ماشین‌حساب اعلانی و گزارش خطا بدون SDK | پذیرفته‌شده |
+| [ADR-0014](0014-legacy-import.md) | انتقال سامانه قبلی: ذخیره خام، نگاشت شناسه، اعمال در اولین ورود | پذیرفته‌شده |
