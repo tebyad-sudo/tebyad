@@ -212,7 +212,7 @@ function AnkiImport() {
 interface CourseRow { id: string; title: string; slug: string; isPublished: boolean }
 interface CourseTree { id: string; chapters: { id: string; title: string; videos: { id: string; title: string; status: string }[] }[] }
 
-const VIDEO_STATUS: Record<string, string> = { uploaded: "در صف", processing: "در حال تبدیل", ready: "آماده", failed: "خطا" };
+const VIDEO_STATUS: Record<string, string> = { uploaded: "در صف", processing: "در حال تبدیل", ready: "آماده", failed: "خطا", awaiting_source: "منتظر انتقال فایل از سرور قبلی" };
 
 function CourseForm() {
   const courses = useApi<CourseRow[]>("/admin/courses");

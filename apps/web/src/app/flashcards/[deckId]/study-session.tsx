@@ -7,7 +7,7 @@ import { enqueueReview, flushReviews, startOutboxSync } from "@/lib/review-outbo
 import { useApi } from "@/lib/use-api";
 import { Button, Card, ErrorCard, Html, Loading } from "@/components/ui";
 
-interface StudyCard { id: string; frontHtml: string; backHtml: string; isNew: boolean }
+interface StudyCard { id: string; frontHtml: string; backHtml: string; chapter?: string | null; isNew: boolean }
 
 /** SM-2 grades (0..5) behind four buttons, like common spaced-repetition apps. */
 const GRADES = [
@@ -51,6 +51,7 @@ export function StudySession({ deckId }: { deckId: string }) {
       <p className="text-sm text-muted">
         کارت {formatNumber(index + 1)} از {formatNumber(cards.length)}
         {card.isNew ? " · جدید" : ""}
+        {card.chapter ? ` · ${card.chapter}` : ""}
       </p>
       <Card className="min-h-48 space-y-4">
         <Html html={card.frontHtml} className="text-lg" />

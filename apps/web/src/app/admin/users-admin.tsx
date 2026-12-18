@@ -24,6 +24,59 @@ interface UserDetail extends UserRow {
   mfaEnrolled: boolean;
   openTickets: number;
   recentPayments: { id: string; purpose: string; amountRial: string; status: string; createdAt: string }[];
+  /** What the person had in the previous system (null = no record). */
+  legacy: {
+    records: { legacyId: string; matchedAt: string | null; Major?: string; University?: string; StartDate?: string; EndDate?: string }[];
+    purchases: {
+      itemType: string;
+      itemRef: string | null;
+      amountRial: string | null;
+      purchasedAt: string | null;
+      expiresAt: string | null;
+      targetEntity: string | null;
+      appliedAt: string | null;
+      raw: { status?: string; refId?: string };
+    }[];
+  } | null;
+}
+
+const LEGACY_ITEM: Record<string, string> = {
+  membership_period: "دوره اشتراک",
+  flashcard_deck: "بسته فلش‌کارت",
+  tebtube_channel: "طب‌تیوب",
+  video_course: "دوره ویدیویی",
+  book: "کتاب",
+  podcast: "پادکست",
+  payment_membership: "پرداخت اشتراک",
+  payment_flashcard: "پرداخت فلش‌کارت",
+  payment_tebtube: "پرداخت طب‌تیوب",
+  payment_video_course: "پرداخت دوره ویدیویی",
+};
+
+function LegacyHistory({ legacy }: { legacy: NonNullable<UserDetail["legacy"]> }) {
+  const rec = legacy.records[0];
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm">سابقه در سامانه قبلی ({legacy.purchases.length})</summary>
+      {rec && (
+        <p className="mt-2 text-xs text-muted">
+          {[rec.Major, rec.University].filter(Boolean).join(" · ")}
+          {rec.EndDate ? ` · پایان اشتراک قبلی: ${formatDateTime(rec.EndDate)}` : ""}
+        </p>
+      )}
+      <ul className="mt-2 space-y-1 text-xs">
+        {legacy.purchases.map((p, i) => (
+          <li key={i}>
+            {p.purchasedAt ? formatDateTime(p.purchasedAt) : "—"} · {LEGACY_ITEM[p.itemType] ?? p.itemType}
+            {p.amountRial ? ` · ${formatTomanFromRial(p.amountRial)}` : ""}
+            {p.raw.status ? ` · ${p.raw.status === "paid" ? "موفق" : "ناموفق"}` : ""}
+            {p.raw.refId ? ` · کد پیگیری ${p.raw.refId}` : ""}
+            {p.targetEntity ? (p.appliedAt ? " · منتقل شد" : " · در انتظار اولین ورود") : ""}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 function Detail({ id, isSuper, onChanged }: { id: string; isSuper: boolean; onChanged: () => void }) {
@@ -78,6 +131,8 @@ function Detail({ id, isSuper, onChanged }: { id: string; isSuper: boolean; onCh
           </ul>
         </details>
       )}
+
+      {u.legacy && <LegacyHistory legacy={u.legacy} />}
 
       <SecondaryButton onClick={() => act(() => api(`/admin/users/${id}/sessions/revoke`, { method: "POST" }), "همه نشست‌ها بسته شد")}>
         بستن همه نشست‌ها
