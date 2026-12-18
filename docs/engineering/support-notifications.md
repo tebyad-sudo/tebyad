@@ -1,6 +1,6 @@
 # پشتیبانی و اعلان‌ها
 
-نسخه سند: `v1.0` · کد: `0.2.0` · کد: `apps/api/src/modules/support`، `notifications`، `maintenance`
+نسخه سند: `v1.1` · کد: `0.3.0` · کد: `apps/api/src/modules/support`، `notifications`، `maintenance`
 
 ## تیکت
 
@@ -17,7 +17,7 @@
 |---|---|
 | `in_app` | فوری؛ `GET /me/notifications`، `POST /me/notifications/:id/read` |
 | `sms` | صف `notification-send` ← `SmsSender.sendText` با جابه‌جایی خودکار بین ارائه‌دهنده‌ها |
-| `web_push` | صف ← `PushSender` (فعلاً بدون ارسال واقعی تا کلید VAPID و تصمیم کتابخانه) |
+| `web_push` | صف ← `PushSender` ← `VapidPushSender` (کتابخانه `web-push`)؛ بدون کلید VAPID غیرفعال. جزئیات: [`offline-pwa.md`](offline-pwa.md) |
 
 متن پیام‌ها فقط از قالب‌های ثابت سرور (`TEMPLATES`) ساخته می‌شود تا محتوای دلخواه وارد پیامک نشود. قالب‌های فعلی:
 `ticket_reply`، `subscription_expiring`، `payment_paid`.

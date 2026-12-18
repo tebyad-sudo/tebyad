@@ -1,6 +1,6 @@
 # تصمیم‌های فنی (ADR)
 
-نسخه سند: `v1.0` · ۲۰۲۶-۱۲-۱۷
+نسخه سند: `v1.1` · ۲۰۲۶-۱۲-۱۸
 
 هر ADR پس از پذیرش ویرایش نمی‌شود؛ تغییر = ADR جدید با «جایگزین ADR-xxxx». تصمیم‌های کسب‌وکار در `DEC-###` هستند.
 
@@ -14,3 +14,8 @@
 | [ADR-0006](0006-external-services-behind-interfaces.md) | هر سرویس بیرونی پشت کلاس انتزاعی | پذیرفته‌شده |
 | [ADR-0007](0007-idempotent-checkout.md) | خرید idempotent و callback زیر قفل | پذیرفته‌شده |
 | [ADR-0008](0008-sanitize-on-write.md) | پاک‌سازی HTML هنگام ذخیره | پذیرفته‌شده |
+| [ADR-0009](0009-hand-written-service-worker.md) | Service Worker دست‌نویس و Dexie به‌جای Serwist | پذیرفته‌شده |
+| [ADR-0010](0010-in-house-totp.md) | TOTP داخلی برای ورود دومرحله‌ای ادمین | پذیرفته‌شده |
+| [ADR-0011](0011-postgres-rate-limit-store.md) | ذخیره‌ساز محدودیت نرخ در Postgres | پذیرفته‌شده |
+| [ADR-0012](0012-nginx-secure-link-hls.md) | سرو HLS با Nginx secure_link | پذیرفته‌شده (پیامد ADR-0005 را جایگزین می‌کند) |
+| [ADR-0013](0013-declarative-calculators-and-sdk-free-telemetry.md) | ماشین‌حساب اعلانی و گزارش خطا بدون SDK | پذیرفته‌شده |

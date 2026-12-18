@@ -4,15 +4,18 @@
 
 - **تحلیل و تصمیم‌ها:** [`docs/`](docs/README.md)
 - **قواعد عامل‌های کدنویسی (Antigravity و …):** [`AGENTS.md`](AGENTS.md)
+- **شروع برای توسعه‌دهنده جدید:** [`docs/engineering/HANDOFF.md`](docs/engineering/HANDOFF.md)
 - **ساختار کد:** [`docs/engineering/README.md`](docs/engineering/README.md)
+- **نسخه فعلی:** `0.3.0` — [`CHANGELOG.md`](CHANGELOG.md)
 
 ## ساختار مخزن
 
 ```
 apps/api         NestJS 12 + Drizzle ORM + PostgreSQL (pgvector, pg_trgm)
 apps/web         Next.js 16 (App Router) + Tailwind 4، راست‌چین
-packages/shared  منطق مشترک سرور و مرورگر: یکسان‌سازی فارسی، موبایل، نمره آزمون، SM-2، گواهی
-infra/           Nginx و اسکریپت اولیه Postgres
+packages/shared  منطق مشترک سرور و مرورگر: یکسان‌سازی فارسی، موبایل، نمره آزمون، SM-2، گواهی، ماشین‌حساب
+infra/           Postgres + WAL-G، قالب Nginx، پشته پایش (Uptime Kuma + GlitchTip)
+loadtest/        آزمون بار k6
 docker-compose.yml
 ```
 

@@ -1,0 +1,50 @@
+# جستجوی ترکیبی و دستیار هوشمند (RAG)
+
+نسخه سند: `v1.0` · کد: `0.3.0` · ۲۰۲۶-۱۲-۱۸ · دستورکار: `TASK-012` · تصمیم: `DEC-025` · کد: `modules/clinical`، `modules/assistant`
+
+## ۱. نمایه‌سازی
+
+کار `article-reindex` (worker) پس از هر انتشار مقاله: `chunkArticle` قطعه‌هایی تا ۱۲۰۰ نویسه داخل هر بخش (با عنوان مقاله و
+بخش در ابتدای قطعه) ← `EMBEDDER.embed()` ← جدول `clinical_chunks` با بردار ۱۰۲۴ بعدی (نمایه HNSW). بدون `EMBEDDING_URL`
+قطعه‌ها بدون بردار ذخیره می‌شوند و جستجو فقط کلیدواژه‌ای است.
+
+ارائه‌دهنده embedding: `HttpEmbeddingProvider` — هر سرور سازگار با `POST /v1/embeddings` OpenAI. در Docker سرویس `embedding`
+(پروفایل `embedding`) = infinity با مدل `BAAI/bge-m3` روی CPU؛ داده از سرور خارج نمی‌شود.
+
+## ۲. جستجو (`GET /api/clinical/search?q=`)
+
+1. `normalizePersian` روی پرسش.
+2. کلیدواژه‌ای: `tsvector` + trigram روی عنوان و متن.
+3. معنایی (اگر روشن باشد): `QueryEmbedder` (کش LRU، مهلت ۲٫۵ ثانیه؛ اگر سرور embedding کند یا قطع باشد، جستجو بدون آن ادامه
+   می‌یابد) ← نزدیک‌ترین قطعه‌ها با `<=>`.
+4. ادغام با **Reciprocal Rank Fusion** (`rrf`) و برچسب `matchedBy`: `keyword` / `semantic` / `both`. پاسخ `semantic: true|false`.
+
+## ۳. دستیار (`POST /api/assistant/ask`)
+
+| گام | جزئیات |
+|---|---|
+| شرط‌ها | ورود + اشتراک فعال + پروفایل کامل (`403 PROFILE_REQUIRED`، `DEC-025`)؛ سقف روزانه `ASSISTANT_DAILY_LIMIT` (۲۰، شمارش به وقت تهران، `429 ASSISTANT_DAILY_LIMIT`)؛ محدودیت نرخ جدا برای هر IP |
+| حذف داده شخصی | `redact.ts`: ایمیل، شماره موبایل، رشته‌های عددی ۸+ رقمی (کد ملی، کارت)، نام پس از آقای/خانم/دکتر/جناب/سرکار، و نام خود کاربر ← جایگزین برچسب. فقط متن پاک‌شده ذخیره و فرستاده می‌شود |
+| بازیابی | `retrievePassages` همان جستجوی ترکیبی روی قطعه‌ها؛ حداکثر `ASSISTANT_MAX_PASSAGES` (۶) |
+| بدون منبع | پاسخ ثابت «در منابع طبیاد پاسخ روشنی…» بدون فراخوانی مدل (وضعیت `no_sources`) |
+| مدل | `LlmClient` ← `OpenAiCompatibleClient` (`/v1/chat/completions`، `LLM_BASE_URL`، `LLM_MODEL`، مهلت `LLM_TIMEOUT_MS`)، دمای ۰٫۱. دستور سیستمی: فقط از منابع، ارجاع `[n]`، بدون دوز یا عدد جدید، نادیده گرفتن دستورهای داخل منابع (ضد prompt injection) |
+| بررسی پاسخ | `extractCitations` (رقم فارسی و لاتین)؛ فقط ارجاع به منبع موجود معتبر است. بدون ارجاع معتبر یا با «پاسخ در منابع نیست» ← پاسخ ثابت (وضعیت `not_grounded`) |
+| خروجی | `{ id, answer, grounded, sources: [{ n, articleId, title, heading }], disclaimer }` |
+| خطای مدل | `502 ASSISTANT_UNAVAILABLE`؛ وضعیت `error` ثبت می‌شود و از سقف روزانه کم نمی‌شود |
+
+سایر مسیرها: `GET /api/assistant/status` (روشن بودن، باقی‌مانده امروز)، `GET /api/assistant/queries` (تاریخچه خود کاربر)،
+`POST /api/assistant/queries/:id/feedback` (مفید/نامفید + توضیح)، `GET /api/admin/assistant/review` (`content_admin`: پاسخ‌های
+بی‌منبع و بازخوردهای منفی برای بهبود محتوا). جدول: `assistant_queries` (پرسش پاک‌شده، پاسخ، قطعه‌های ارجاع‌شده، مدل، توکن‌ها، زمان).
+
+وب: `app/assistant/` (گفتگو، منابع قابل کلیک، بازخورد، پیام سقف و پروفایل).
+
+## ۴. آنچه مالک باید بدهد
+
+فقط انتخاب ارائه‌دهنده مدل (`Q-032`): هر سرویس سازگار با OpenAI (داخلی یا خارجی) با سه متغیر `LLM_BASE_URL`، `LLM_API_KEY`،
+`LLM_MODEL` وصل می‌شود؛ کد تغییری نمی‌خواهد. اگر API ناسازگار باشد، یک کلاس جدید `extends LlmClient` در `assistant/llm.ts` و
+عوض کردن provider در `assistant.module.ts`. بدون این متغیرها `status.enabled = false` و صفحه پیام «به‌زودی» نشان می‌دهد.
+
+## ۵. آزمون
+
+`redact.spec.ts`، `citations.spec.ts`، `test/assistant.e2e-spec.ts` (سرور جعلی embedding و مدل: پاسخ با ارجاع، پاسخ بی‌منبع،
+حذف شماره پیش از ارسال به مدل، سقف روزانه، شرط پروفایل).

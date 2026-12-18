@@ -14,7 +14,10 @@ Read these before changing behaviour. If code and these documents disagree, stop
 | Business decisions (`DEC-###`) | `docs/analysis/02-decision-log.md` |
 | Architecture and technology | `docs/analysis/03-architecture.md` |
 | Open questions (`Q-###`) | `docs/analysis/04-open-questions.md` |
+| **Start here: map, patterns, what is waiting on the owner** | `docs/engineering/HANDOFF.md` |
 | How the code is organised | `docs/engineering/README.md` |
+| Running, backups, monitoring, load tests | `docs/engineering/operations.md` |
+| Lasting technical decisions | `docs/adr/` |
 | Your task | `docs/tasks/TASK-###.md` |
 
 Never decide a business rule yourself. If a task needs a rule that is not in the decision log,
@@ -37,7 +40,7 @@ write the question in your report and implement the smallest safe default behind
    so it can be replaced.
 8. **Do not weaken tests to make CI green**, do not skip or delete failing tests.
 9. Do not add a new service, database, queue or major dependency without it being in
-   `03-architecture.md`. Ask in your report instead.
+   `03-architecture.md` or an accepted ADR. Ask in your report instead.
 10. Do not send user content to third-party services except where a decision allows it (`DEC-025`).
 
 ## 3. Workflow
@@ -67,3 +70,7 @@ write the question in your report and implement the smallest safe default behind
   `start-`, `end-`). UI text is Persian. Read `apps/web/AGENTS.md` — this Next.js version differs
   from older ones (Cache Components are on).
 - Tests: unit tests next to code (`*.spec.ts`), API e2e tests in `apps/api/test/` against a real database.
+- External calls in e2e tests use small fake HTTP servers started in the test (see `assistant.e2e-spec.ts`,
+  `monitoring.e2e-spec.ts`), never real providers.
+- New env variable = `config/env.ts` (Zod, safe default) + `.env.example` + a line in `CHANGELOG.md`.
+- Admin routes are behind TOTP for `ADMIN_MFA_ROLES`; e2e tests turn it off (`vitest.config.e2e.ts`) except `admin.e2e-spec.ts`.

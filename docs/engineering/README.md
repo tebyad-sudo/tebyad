@@ -1,16 +1,19 @@
 # مهندسی: ساختار کد
 
-نسخه سند: `v0.2` · کد: `0.2.0` · تاریخ: ۲۰۲۶-۱۲-۱۷ · وضعیت: **همه ماژول‌های نسخه اول به‌جز دستیار هوشمند و آفلاین کامل**
+نسخه سند: `v0.3` · کد: `0.3.0` · تاریخ: ۲۰۲۶-۱۲-۱۸ · وضعیت: **همه بخش‌های نسخه اول؛ فقط آداپترهای منتظر انتخاب مالک مانده‌اند**
+
+> **تازه‌وارد هستید؟ از [`HANDOFF.md`](HANDOFF.md) شروع کنید.**
 
 ## اسناد
 
 | سند | محتوا |
 |---|---|
+| [`HANDOFF.md`](HANDOFF.md) | **نقطه شروع:** نقشه کد، الگوها، دستور ساخت قابلیت، موارد منتظر مالک با محل دقیق اتصال |
 | [`architecture.md`](architecture.md) | معماری پیاده‌شده، فرایندها، کارهای پس‌زمینه، کارایی و ظرفیت |
 | [`security.md`](security.md) | ماتریس نقش‌ها و همه کنترل‌های امنیتی با محل کد |
-| [`operations.md`](operations.md) | راه‌اندازی Docker و محلی، آزمون‌ها، متغیرها، کارهای روزمره، انتشار |
-| [`api-reference.md`](api-reference.md) | قراردادهای API و فهرست کامل ۱۰۰ مسیر |
-| [`exams.md`](exams.md) · [`flashcards.md`](flashcards.md) · [`payments.md`](payments.md) · [`video-courses.md`](video-courses.md) · [`support-notifications.md`](support-notifications.md) | سند هر ماژول |
+| [`operations.md`](operations.md) | راه‌اندازی، آزمون‌ها، متغیرها، کارهای روزمره، پشتیبان‌گیری WAL-G، پایش، آزمون بار، انتشار |
+| [`api-reference.md`](api-reference.md) | قراردادهای API و فهرست کامل ۱۳۲ مسیر |
+| [`exams.md`](exams.md) · [`flashcards.md`](flashcards.md) · [`payments.md`](payments.md) · [`video-courses.md`](video-courses.md) · [`support-notifications.md`](support-notifications.md) · [`admin-security.md`](admin-security.md) · [`offline-pwa.md`](offline-pwa.md) · [`assistant-search.md`](assistant-search.md) · [`calculators.md`](calculators.md) | سند هر ماژول |
 | [`legacy-import.md`](legacy-import.md) | انتقال کاربران نسخه قبل |
 | [`versioning.md`](versioning.md) | سیاست نسخه‌گذاری کد، دیتابیس، API و اسناد |
 | [`../adr/`](../adr/README.md) | تصمیم‌های فنی ماندگار |
@@ -20,13 +23,14 @@
 
 | لایه | محل | توضیح |
 |---|---|---|
-| منطق مشترک | `packages/shared/src` | توابع خالص سرور و مرورگر (نمره، SM-2، گواهی، پول، فارسی) با آزمون واحد |
+| منطق مشترک | `packages/shared/src` | توابع خالص سرور و مرورگر (نمره، SM-2، گواهی، پول، فارسی، ماشین‌حساب) با آزمون واحد |
 | اسکیمای دیتابیس | `apps/api/src/db/schema/*.ts` | منبع حقیقت؛ مهاجرت‌ها از آن تولید می‌شوند |
 | مهاجرت‌ها | `apps/api/src/db/migrations/*.sql` | هرگز ویرایش نمی‌شوند |
 | ماژول‌های API | `apps/api/src/modules/<feature>/` | کنترلر + سرویس + اسکیمای Zod |
 | worker | `apps/api/src/worker.ts` | همان ماژول‌ها بدون HTTP، برای کارهای صف |
 | وب | `apps/web/src/app/` | صفحه‌ها؛ `components/` و `lib/` مشترک |
-| زیرساخت | `docker-compose.yml`، `infra/` | Postgres، migrate، api، worker، web، gotenberg، nginx |
+| زیرساخت | `docker-compose.yml`، `infra/` | Postgres+WAL-G، migrate، api، worker، web، gotenberg، nginx، backup، embedding؛ پایش در `infra/monitoring` |
+| آزمون بار | `loadtest/` | k6 |
 
 ## ۲. نقشه تصمیم‌ها به کد
 
@@ -40,14 +44,20 @@
 | `DEC-040`..`DEC-044` دوره، HLS، حفاظت ویدیو | `modules/courses` | `courses.e2e-spec.ts` |
 | `DEC-042` گواهی | `shared/certificate.ts`، `courses.service.ts`، `certificate-renderer.ts` | `courses.e2e-spec.ts` |
 | `DEC-050`..`DEC-055` پرداخت، تخفیف، کیف پول، تطبیق، UTM، پلن | `modules/payments`، `wallet`، `billing` | `payments`، `domain.e2e-spec.ts` |
+| `DEC-025` دستیار هوشمند فقط با منبع، بدون ارسال داده شخصی | `modules/assistant`، `clinical/embedding.ts` | `assistant.e2e-spec.ts` |
+| ردیف ۱۸ معماری: ماشین‌حساب اعلانی | `shared/calculator.ts`، `modules/calculators` | `calculator.spec.ts`، `calculators.e2e-spec.ts` |
+| `TASK-003` آفلاین | `public/sw.js`، `lib/offline-db.ts`، `clinical/offline sync` | `offline.e2e-spec.ts` |
+| `TASK-019` امنیت ادمین | `modules/admin`، `auth/roles.ts` | `admin.e2e-spec.ts`، `totp.spec.ts` |
+| `TASK-014` پشتیبان و پایش | `infra/postgres`، `modules/monitoring`، `health` | `monitoring.e2e-spec.ts` + آزمون بازیابی دستی |
 | `DEC-060`/`DEC-061` انتقال داده قبلی | جداول `legacy_*`؛ [`legacy-import.md`](legacy-import.md) | — |
 
 ## ۳. وضعیت آزمون (این نسخه)
 
-۴۷ آزمون end-to-end روی Postgres واقعی (۸ فایل)، ۷ آزمون واحد API، ۳۱ آزمون واحد `shared`؛ lint و typecheck تمیز؛ ساخت API و
-وب موفق؛ جریان کامل در مرورگر (ورود، آزمون، فلش‌کارت، پخش ویدیوی رمزدار با واترمارک، خرید با درگاه آزمایشی، تیکت، پنل مدیریت)
-با Playwright بررسی شد.
+۶۲ آزمون end-to-end روی Postgres واقعی (۱۳ فایل)، ۲۴ آزمون واحد API، ۳۷ آزمون واحد `shared`؛ lint و typecheck تمیز؛ ساخت API و
+وب موفق (۲۲ مسیر وب). علاوه بر آن: آفلاین در Chromium با قطع شبکه، بازیابی کامل WAL-G، Nginx `secure_link` با امضای واقعی،
+ارسال خطا به GlitchTip واقعی، و اجرای k6 (۸۵ کاربر هم‌زمان، بدون خطا) دستی بررسی شدند.
 
 ## ۴. مانده‌ها
 
-فهرست در [`../tasks/README.md`](../tasks/README.md) و گزارش تحویل [`../reports/REPORT-base-v0.2.md`](../reports/REPORT-base-v0.2.md).
+فقط موارد منتظر مالک: [`HANDOFF.md`](HANDOFF.md#۵-آنچه-منتظر-داده-یا-تصمیم-مالک-است-نقطه-دقیق-اتصال)، فهرست کارها
+[`../tasks/README.md`](../tasks/README.md) و گزارش تحویل [`../reports/REPORT-base-v0.3.md`](../reports/REPORT-base-v0.3.md).

@@ -1,5 +1,22 @@
 | ماژول | متد | مسیر | دسترسی | توضیح |
 |---|---|---|---|---|
+| admin | `GET` | `/api/admin/mfa` | ورود |  |
+| admin | `POST` | `/api/admin/mfa/enroll` | ورود |  |
+| admin | `POST` | `/api/admin/mfa/confirm` | ورود |  |
+| admin | `POST` | `/api/admin/mfa/verify` | ورود |  |
+| admin | `POST` | `/api/admin/mfa/recovery-codes` | ورود |  |
+| admin | `GET` | `/api/admin/users` | نقش: support_agent, finance_admin |  |
+| admin | `GET` | `/api/admin/users/:id` | نقش: support_agent, finance_admin |  |
+| admin | `PUT` | `/api/admin/users/:id/roles` | نقش: super_admin |  |
+| admin | `POST` | `/api/admin/users/:id/status` | نقش: super_admin |  |
+| admin | `POST` | `/api/admin/users/:id/sessions/revoke` | نقش: support_agent |  |
+| admin | `DELETE` | `/api/admin/users/:id/mfa` | نقش: super_admin |  |
+| admin | `GET` | `/api/admin/audit-logs` | نقش: super_admin |  |
+| assistant | `GET` | `/api/assistant/status` | ورود |  |
+| assistant | `POST` | `/api/assistant/ask` | ورود | Extra per-IP burst limit on top of the daily quota: LLM calls cost money. |
+| assistant | `POST` | `/api/assistant/queries/:id/feedback` | ورود |  |
+| assistant | `GET` | `/api/assistant/queries` | ورود |  |
+| assistant | `GET` | `/api/admin/assistant/review` | نقش: content_admin |  |
 | auth | `POST` | `/api/auth/otp/request` | عمومی |  |
 | auth | `POST` | `/api/auth/otp/verify` | عمومی | Returns `{ status: 'logged_in', user }` and sets the session cookie, or `{ status: 'session_limit', ticket, sessions }` when the user alread |
 | auth | `POST` | `/api/auth/sessions/replace` | عمومی |  |
@@ -7,6 +24,15 @@
 | auth | `GET` | `/api/me/sessions` | ورود |  |
 | auth | `DELETE` | `/api/me/sessions/:id` | ورود |  |
 | billing | `GET` | `/api/plans` | عمومی |  |
+| calculators | `GET` | `/api/calculators` | ورود |  |
+| calculators | `GET` | `/api/calculators/:slug` | ورود |  |
+| calculators | `POST` | `/api/calculators/:slug/compute` | ورود |  |
+| calculators | `GET` | `/api/admin/calculators` | نقش: content_admin |  |
+| calculators | `GET` | `/api/admin/calculators/:id` | نقش: content_admin |  |
+| calculators | `POST` | `/api/admin/calculators/preview` | نقش: content_admin |  |
+| calculators | `POST` | `/api/admin/calculators` | نقش: content_admin |  |
+| calculators | `PUT` | `/api/admin/calculators/:id` | نقش: content_admin |  |
+| calculators | `POST` | `/api/admin/calculators/:id/status` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/categories` | نقش: content_admin |  |
 | clinical | `PATCH` | `/api/admin/clinical/categories/:id` | نقش: content_admin |  |
 | clinical | `DELETE` | `/api/admin/clinical/categories/:id` | نقش: content_admin |  |
@@ -18,8 +44,12 @@
 | clinical | `GET` | `/api/admin/clinical/articles/:id/revisions` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles/:id/rollback` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles/import-docx` | نقش: content_admin | Word import (DEC-026). multipart/form-data: `file` (.docx), `categoryId`, optional `articleId` to create a new version of an existing articl |
+| clinical | `GET` | `/api/me/bookmarks` | ورود |  |
+| clinical | `PUT` | `/api/me/bookmarks/:articleId` | ورود |  |
+| clinical | `DELETE` | `/api/me/bookmarks/:articleId` | ورود |  |
 | clinical | `GET` | `/api/clinical/categories` | عمومی | Category tree is public (navigation, SEO); content needs an active subscription. |
 | clinical | `GET` | `/api/clinical/search` | ورود |  |
+| clinical | `GET` | `/api/clinical/offline/sync` | ورود | Offline library download (TASK-003). The device stores articles in IndexedDB and locks them after `accessEndsAt` or when it has not synced f |
 | clinical | `GET` | `/api/clinical/articles/:id` | ورود |  |
 | courses | `GET` | `/api/courses` | ورود |  |
 | courses | `GET` | `/api/courses/:slug` | ورود |  |
@@ -67,7 +97,10 @@
 | flashcards | `GET` | `/api/admin/flashcards/decks` | نقش: content_admin |  |
 | flashcards | `PUT` | `/api/admin/flashcards/decks/:id` | نقش: content_admin |  |
 | flashcards | `POST` | `/api/admin/flashcards/import` | نقش: content_admin |  |
-| health | `GET` | `/api/health` | عمومی |  |
+| health | `GET` | `/api/health` | عمومی | Liveness: process up and database reachable. Cheap; Docker/Nginx call it often. |
+| health | `GET` | `/api/health/ready` | عمومی | Readiness/detail for Uptime Kuma: DB latency, connection pool use and job backlog. 503 when the DB is down or the backlog passes HEALTH_MAX_ |
+| monitoring | `POST` | `/api/telemetry/client-error` | عمومی |  |
+| notifications | `GET` | `/api/notifications/push-config` | عمومی |  |
 | notifications | `GET` | `/api/me/notifications` | ورود |  |
 | notifications | `POST` | `/api/me/notifications/:id/read` | ورود |  |
 | notifications | `POST` | `/api/me/push-subscriptions` | ورود |  |
@@ -101,4 +134,4 @@
 | users | `PATCH` | `/api/me` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 100 routes -->
+<!-- 133 routes -->

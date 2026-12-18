@@ -1,6 +1,6 @@
 # دوره‌ها، ویدیو و گواهی
 
-نسخه سند: `v1.0` · کد: `0.2.0` · تصمیم‌ها: `DEC-040`..`DEC-044` · کد: `apps/api/src/modules/courses`
+نسخه سند: `v1.1` · کد: `0.3.0` · تصمیم‌ها: `DEC-040`..`DEC-044` · کد: `apps/api/src/modules/courses`
 
 ## ۱. ساختار
 
@@ -20,9 +20,12 @@
 ## ۳. پخش
 
 `POST /api/videos/:id/playback` ← `{ url, expiresAt, watermark, resumeAtSeconds }`. نشانی به شکل
-`/api/media/hls/<videoId>/<exp>.<userId>.<hmac>/master.m3u8` است؛ چون توکن در مسیر است، نشانی‌های نسبی قطعه‌ها و کلید
-داخل playlist خودبه‌خود همان توکن را دارند. سرور فقط نام‌فایل‌های مجاز (`master.m3u8`، `vN.m3u8`، `vN_NNNN.ts`،
-`enc.key`) را با توکن معتبر می‌دهد. پخش‌کننده وب: Safari بومی، بقیه hls.js؛ واترمارک شماره موبایل هر ۷ ثانیه جابه‌جا می‌شود.
+`/api/media/hls/<videoId>/<exp>.<userId>.<sig>/master.m3u8` است (`sig` = MD5 base64url بیست‌ودو نویسه از
+`"<exp><videoId><userId> <HLS_LINK_SECRET>"`، دقیقاً قالب `secure_link_md5` Nginx؛ `courses/hls-link.ts`)؛ چون توکن در مسیر است، نشانی‌های نسبی قطعه‌ها و کلید
+داخل playlist خودبه‌خود همان توکن را دارند. در Docker، **Nginx** خودش امضا و انقضا را بررسی می‌کند و playlist و قطعه‌ها را مستقیم از حجم `storage` می‌دهد
+(`infra/nginx/templates/default.conf.template`)؛ فقط `enc.key` به API می‌رود. بدون Nginx (توسعه محلی) همان API با همان امضا
+نام‌فایل‌های مجاز (`master.m3u8`، `vN.m3u8`، `vN_NNNN.ts`، `enc.key`) را می‌دهد. `HLS_LINK_SECRET` باید در API و Nginx یکی
+باشد (هر دو از `.env`). پخش‌کننده وب: Safari بومی، بقیه hls.js؛ واترمارک شماره موبایل هر ۷ ثانیه جابه‌جا می‌شود.
 
 ## ۴. پیشرفت (ضدتقلب)
 
@@ -40,5 +43,5 @@
 
 ## ۶. بهبودهای بعدی
 
-سرو مستقیم HLS با Nginx `secure_link` برای بار زیاد؛ تصویر بندانگشتی؛ نمایش خودکار آزمونک در ثانیه مشخص داخل پخش‌کننده؛
+تصویر بندانگشتی؛ نمایش خودکار آزمونک در ثانیه مشخص داخل پخش‌کننده؛
 آپلود قابل‌ادامه (tus) برای اینترنت ضعیف.
