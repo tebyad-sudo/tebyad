@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { type Sm2Grade, sm2DueDate, sm2Review, SM2_INITIAL, type Sm2State } from '@tebyad/shared';
+import { type CardSchedule, type LearningStep, newCardSchedule, scheduleCard, type Sm2Grade } from '@tebyad/shared';
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { flashcardDeckGroupItems, flashcardDeckGroups, flashcardDecks, flashcardReviewLogs, flashcardReviewStates, flashcards, products } from '../../db/schema/index.js';
+import { flashcardDeckGroupItems, flashcardDeckGroups, flashcardDecks, flashcardDeskItems, flashcardReviewLogs, flashcardReviewStates, flashcards, products } from '../../db/schema/index.js';
 import { AccessService } from '../common-access.js';
 import type { ReviewBatch } from './flashcards.schemas.js';
 
@@ -16,8 +16,13 @@ export interface CardState {
   intervalDays: number;
   easeFactor: number;
   dueAt: Date;
+  learningStep: number;
+  mastered: boolean;
   lastReviewedAt: Date | null;
 }
+
+/** Fuzz seed of one review: identical on every device and on every server replay. */
+export const reviewSeed = (cardId: string, reviewedAt: Date) => `${cardId}|${reviewedAt.toISOString()}`;
 
 /**
  * Learner side of flashcards (DEC-035). Review is offline-first: the device
@@ -52,8 +57,17 @@ export class FlashcardsService {
       can_use: boolean;
       access_mode: string;
       group_ids: string[] | null;
+      studied_count: number;
+      mastered_count: number;
+      chapter_count: number;
+      source: string | null;
+      on_desk: boolean;
     }>(sql`
-      SELECT d.id, p.title, p.description, p.cover_path, d.card_count, p.access_mode,
+      SELECT d.id, p.title, p.description, p.cover_path, d.card_count, d.source, p.access_mode,
+             count(s.card_id)::int AS studied_count,
+             count(*) FILTER (WHERE s.mastered)::int AS mastered_count,
+             count(DISTINCT c.chapter)::int AS chapter_count,
+             EXISTS (SELECT 1 FROM flashcard_desk_items k WHERE k.deck_id = d.id AND k.user_id = ${userId}) AS on_desk,
              count(*) FILTER (WHERE s.due_at <= now())::int AS due_count,
              count(*) FILTER (WHERE s.card_id IS NULL AND c.id IS NOT NULL)::int AS new_count,
              EXISTS (SELECT 1 FROM product_entitlements e WHERE e.product_id = d.id AND e.user_id = ${userId}
@@ -79,7 +93,81 @@ export class FlashcardsService {
       canUse: r.can_use,
       accessMode: r.access_mode,
       groupIds: r.group_ids ?? [],
+      studiedCount: r.studied_count,
+      masteredCount: r.mastered_count,
+      chapterCount: r.chapter_count,
+      source: r.source,
+      onDesk: r.on_desk,
     }));
+  }
+
+  /** «میز مطالعه»: the caller's desk decks with both progress bars (studied once, mastered). */
+  async desk(userId: string) {
+    const decks = await this.listDecks(userId);
+    return decks.filter((d) => d.onDesk);
+  }
+
+  async addToDesk(userId: string, deckId: string) {
+    await this.publishedDeck(deckId);
+    await this.db.insert(flashcardDeskItems).values({ userId, deckId }).onConflictDoNothing();
+    return { onDesk: true };
+  }
+
+  async removeFromDesk(userId: string, deckId: string) {
+    await this.db.delete(flashcardDeskItems).where(and(eq(flashcardDeskItems.userId, userId), eq(flashcardDeskItems.deckId, deckId)));
+    return { onDesk: false };
+  }
+
+  /**
+   * One study session over the whole desk (reference §5.3): due cards of every
+   * desk deck the caller may use now, plus new cards taken in turn from each deck,
+   * shuffled together so lessons are interleaved instead of studied one by one.
+   */
+  async studyDesk(userId: string, limit: number, newLimit: number, random: () => number = Math.random) {
+    const active = await this.access.isActive(userId);
+    const deckRows = await this.db
+      .select({ id: flashcardDeskItems.deckId })
+      .from(flashcardDeskItems)
+      .innerJoin(products, eq(products.id, flashcardDeskItems.deckId))
+      .where(
+        and(
+          eq(flashcardDeskItems.userId, userId),
+          eq(products.isPublished, true),
+          isNull(products.deletedAt),
+          this.access.usableSql(userId, active, flashcardDeskItems.deckId),
+        ),
+      );
+    const deckIds = deckRows.map((d) => d.id);
+    if (deckIds.length === 0) return { cards: [], deckCount: 0 };
+    const cardCols = { id: flashcards.id, deckId: flashcards.deckId, frontHtml: flashcards.frontHtml, backHtml: flashcards.backHtml, chapter: flashcards.chapter };
+    const due = await this.db
+      .select({ ...cardCols, state: flashcardReviewStates })
+      .from(flashcardReviewStates)
+      .innerJoin(flashcards, eq(flashcards.id, flashcardReviewStates.cardId))
+      .where(and(eq(flashcardReviewStates.userId, userId), inArray(flashcards.deckId, deckIds), lte(flashcardReviewStates.dueAt, new Date())))
+      .orderBy(asc(flashcardReviewStates.dueAt))
+      .limit(limit);
+    const room = Math.max(0, Math.min(newLimit, limit - due.length));
+    let fresh: { id: string; deckId: string; frontHtml: string; backHtml: string; chapter: string | null }[] = [];
+    if (room > 0) {
+      // Round-robin over decks: the first `room` unseen cards by per-deck position.
+      const rows = await this.db.execute<{ id: string; deck_id: string; front_html: string; back_html: string; chapter: string | null }>(sql`
+        SELECT id, deck_id, front_html, back_html, chapter FROM (
+          SELECT c.id, c.deck_id, c.front_html, c.back_html, c.chapter, c.sort_order,
+                 row_number() OVER (PARTITION BY c.deck_id ORDER BY c.sort_order) AS rn
+          FROM flashcards c
+          WHERE c.deck_id IN (${sql.join(deckIds.map((d) => sql`${d}::uuid`), sql`, `)})
+            AND NOT EXISTS (SELECT 1 FROM flashcard_review_states s WHERE s.card_id = c.id AND s.user_id = ${userId})
+        ) x WHERE rn <= ${room}
+        ORDER BY rn, deck_id
+        LIMIT ${room}`);
+      fresh = rows.rows.map((r) => ({ id: r.id, deckId: r.deck_id, frontHtml: r.front_html, backHtml: r.back_html, chapter: r.chapter }));
+    }
+    const cards = [
+      ...due.map((c) => ({ id: c.id, deckId: c.deckId, frontHtml: c.frontHtml, backHtml: c.backHtml, chapter: c.chapter, isNew: false, state: toState(c.state) })),
+      ...fresh.map((c) => ({ ...c, isNew: true, state: null })),
+    ];
+    return { cards: shuffle(cards, random), deckCount: deckIds.length };
   }
 
   /** Shelves with their published decks in order. */
@@ -229,17 +317,17 @@ export class FlashcardsService {
     });
   }
 
-  /** Rebuilds the SM-2 state of the given cards from their full log. */
+  /** Rebuilds the schedule (learning steps + SM-2) of the given cards from their full log. */
   private async replay(tx: Parameters<Parameters<Db['transaction']>[0]>[0], userId: string, cardIds: string[]): Promise<CardState[]> {
     const logs = await tx
       .select({ cardId: flashcardReviewLogs.cardId, grade: flashcardReviewLogs.grade, reviewedAt: flashcardReviewLogs.reviewedAt })
       .from(flashcardReviewLogs)
       .where(and(eq(flashcardReviewLogs.userId, userId), inArray(flashcardReviewLogs.cardId, cardIds)))
       .orderBy(asc(flashcardReviewLogs.reviewedAt), asc(flashcardReviewLogs.id));
-    const byCard = new Map<string, { state: Sm2State; last: Date }>();
+    const byCard = new Map<string, { state: CardSchedule; last: Date }>();
     for (const log of logs) {
-      const prev = byCard.get(log.cardId)?.state ?? SM2_INITIAL;
-      byCard.set(log.cardId, { state: sm2Review(prev, log.grade as Sm2Grade), last: log.reviewedAt });
+      const prev = byCard.get(log.cardId)?.state ?? newCardSchedule(log.reviewedAt);
+      byCard.set(log.cardId, { state: scheduleCard(prev, log.grade as Sm2Grade, log.reviewedAt, reviewSeed(log.cardId, log.reviewedAt)), last: log.reviewedAt });
     }
     const values = [...byCard].map(([cardId, { state, last }]) => ({
       userId,
@@ -247,7 +335,9 @@ export class FlashcardsService {
       repetitions: state.repetitions,
       intervalDays: state.intervalDays,
       easeFactor: state.easeFactor,
-      dueAt: sm2DueDate(last, state),
+      dueAt: state.dueAt,
+      learningStep: state.learningStep,
+      mastered: state.mastered,
       lastReviewedAt: last,
     }));
     await tx
@@ -260,6 +350,8 @@ export class FlashcardsService {
           intervalDays: sql`excluded.interval_days`,
           easeFactor: sql`excluded.ease_factor`,
           dueAt: sql`excluded.due_at`,
+          learningStep: sql`excluded.learning_step`,
+          mastered: sql`excluded.mastered`,
           lastReviewedAt: sql`excluded.last_reviewed_at`,
           updatedAt: new Date(),
         },
@@ -275,6 +367,18 @@ function toState(s: typeof flashcardReviewStates.$inferSelect): CardState {
     intervalDays: s.intervalDays,
     easeFactor: s.easeFactor,
     dueAt: s.dueAt,
+    learningStep: s.learningStep as LearningStep,
+    mastered: s.mastered,
     lastReviewedAt: s.lastReviewedAt,
   };
+}
+
+/** Fisher–Yates; `random` is injectable for tests. */
+export function shuffle<T>(items: T[], random: () => number): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [a[i], a[j]] = [a[j]!, a[i]!];
+  }
+  return a;
 }

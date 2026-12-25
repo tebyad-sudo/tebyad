@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import type {} from 'multer';
@@ -51,6 +51,28 @@ export class FlashcardsController {
   @Get('decks')
   decks(@CurrentAuth() auth: AuthContext) {
     return this.svc.listDecks(auth.userId);
+  }
+
+  /** «میز مطالعه» with both progress bars per deck. */
+  @Get('desk')
+  desk(@CurrentAuth() auth: AuthContext) {
+    return this.svc.desk(auth.userId);
+  }
+
+  /** Interleaved session over all desk decks. */
+  @Get('desk/study')
+  studyDesk(@CurrentAuth() auth: AuthContext, @Query({ schema: studyQuerySchema }) q: z.infer<typeof studyQuerySchema>) {
+    return this.svc.studyDesk(auth.userId, q.limit, q.newLimit);
+  }
+
+  @Put('desk/:deckId')
+  addToDesk(@CurrentAuth() auth: AuthContext, @Param('deckId', { schema: z.uuid() }) deckId: string) {
+    return this.svc.addToDesk(auth.userId, deckId);
+  }
+
+  @Delete('desk/:deckId')
+  removeFromDesk(@CurrentAuth() auth: AuthContext, @Param('deckId', { schema: z.uuid() }) deckId: string) {
+    return this.svc.removeFromDesk(auth.userId, deckId);
   }
 
   @Get('decks/:id/study')

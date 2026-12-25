@@ -75,9 +75,9 @@ describe('flashcards (e2e)', () => {
     // device A uploads the earlier one (and a duplicate of B's)
     const a = await http().post('/api/flashcards/reviews').set(bearer(user)).send({ reviews: [r('a1', 4, 0), r('b2', 5, 1)] }).expect(200);
     expect(a.body).toMatchObject({ accepted: 1, duplicates: 1, rejected: 0 });
-    // replay: grade 4 then 5 → repetitions 2, interval 6 days after the 5
-    expect(a.body.states[0]).toMatchObject({ cardId, repetitions: 2, intervalDays: 6 });
-    expect(new Date(a.body.states[0].dueAt).getTime()).toBe(t0 + 7 * 86_400_000);
+    // replay: «خوب» on a new card → 10-minute step; «آسان» a day later graduates (1 day)
+    expect(a.body.states[0]).toMatchObject({ cardId, repetitions: 1, intervalDays: 1, learningStep: 3, mastered: false });
+    expect(new Date(a.body.states[0].dueAt).getTime()).toBe(t0 + 2 * 86_400_000);
 
     // unknown card is rejected, not stored
     const bad = await http()
@@ -94,6 +94,53 @@ describe('flashcards (e2e)', () => {
     const study = await http().get(`/api/flashcards/decks/${deckId}/study`).set(bearer(user)).expect(200);
     expect(study.body.cards[0]).toMatchObject({ id: cardId, isNew: false });
     expect(study.body.cards.filter((c: { isNew: boolean }) => c.isNew)).toHaveLength(2);
+  });
+
+  it('learning steps: «دوباره» brings a new card back in one minute', async () => {
+    const user = (await login(app, fakeMobile())).body.token as string;
+    const { cards } = (await http().get(`/api/flashcards/decks/${deckId}/cards`).set(bearer(user)).expect(200)).body;
+    const at = new Date();
+    const res = await http()
+      .post('/api/flashcards/reviews')
+      .set(bearer(user))
+      .send({ reviews: [{ clientReviewId: 'again-0001', cardId: cards[1].id, grade: 1, reviewedAt: at.toISOString() }] })
+      .expect(200);
+    expect(res.body.states[0]).toMatchObject({ learningStep: 1, repetitions: 0 });
+    expect(new Date(res.body.states[0].dueAt).getTime() - at.getTime()).toBe(60_000);
+  });
+
+  it('study desk: add decks, interleaved session over usable desk decks, progress counts', async () => {
+    const user = (await login(app, fakeMobile())).body.token as string;
+    const apkg = await buildApkg({ deckName: 'دسته دوم', notes: [1, 2, 3, 4].map((i) => ({ guid: `d2-${i}`, fields: [`س ${i}`, `ج ${i}`] })) });
+    const second = (await http().post('/api/admin/flashcards/import').set(bearer(admin)).attach('file', apkg, 'two.apkg').expect(201)).body.deck.id as string;
+    await http().put(`/api/admin/flashcards/decks/${second}`).set(bearer(admin)).send({ title: 'دسته دوم', isPublished: true, source: 'منبع نمونه' }).expect(200);
+
+    expect((await http().get('/api/flashcards/desk').set(bearer(user)).expect(200)).body).toEqual([]);
+    expect((await http().get('/api/flashcards/desk/study').set(bearer(user)).expect(200)).body).toEqual({ cards: [], deckCount: 0 });
+
+    await http().put(`/api/flashcards/desk/${deckId}`).set(bearer(user)).expect(200);
+    await http().put(`/api/flashcards/desk/${deckId}`).set(bearer(user)).expect(200); // idempotent
+    await http().put(`/api/flashcards/desk/${second}`).set(bearer(user)).expect(200);
+    await http().put('/api/flashcards/desk/00000000-0000-4000-8000-000000000000').set(bearer(user)).expect(404);
+
+    const s = (await http().get('/api/flashcards/desk/study').query({ newLimit: 4 }).set(bearer(user)).expect(200)).body;
+    expect(s.deckCount).toBe(2);
+    expect(s.cards).toHaveLength(4);
+    // round-robin: new cards come from both decks, not just the first
+    expect(new Set(s.cards.map((c: { deckId: string }) => c.deckId))).toEqual(new Set([deckId, second]));
+
+    await http()
+      .post('/api/flashcards/reviews')
+      .set(bearer(user))
+      .send({ reviews: [{ clientReviewId: 'desk-0001', cardId: s.cards[0].id, grade: 5, reviewedAt: new Date().toISOString() }] })
+      .expect(200);
+    const desk = (await http().get('/api/flashcards/desk').set(bearer(user)).expect(200)).body as { id: string; studiedCount: number; masteredCount: number; source: string | null; chapterCount: number }[];
+    expect(desk).toHaveLength(2);
+    expect(desk.reduce((n, d) => n + d.studiedCount, 0)).toBe(1);
+    expect(desk.find((d) => d.id === second)!.source).toBe('منبع نمونه');
+
+    await http().delete(`/api/flashcards/desk/${second}`).set(bearer(user)).expect(200);
+    expect((await http().get('/api/flashcards/desk').set(bearer(user)).expect(200)).body).toHaveLength(1);
   });
 
   it('re-import updates by GUID and removes missing cards', async () => {

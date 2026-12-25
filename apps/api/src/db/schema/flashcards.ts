@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigserial,
+  boolean,
   check,
   index,
   integer,
@@ -30,6 +31,8 @@ export const flashcardDecks = pgTable('flashcard_decks', {
   sourceFileName: text('source_file_name'),
   sourceSha256: text('source_sha256'),
   cardCount: integer('card_count').notNull().default(0),
+  /** Source of the content shown on the deck page («منبع»), e.g. a textbook. */
+  source: text('source'),
   importedAt: timestamp('imported_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -57,7 +60,7 @@ export const flashcards = pgTable(
   (t) => [uniqueIndex('flashcards_deck_guid_uq').on(t.deckId, t.ankiGuid)],
 );
 
-/** Current SM-2 state per user and card (packages/shared sm2Review). */
+/** Current schedule per user and card (packages/shared scheduleCard: learning steps + SM-2). */
 export const flashcardReviewStates = pgTable(
   'flashcard_review_states',
   {
@@ -71,10 +74,36 @@ export const flashcardReviewStates = pgTable(
     intervalDays: integer('interval_days').notNull().default(0),
     easeFactor: real('ease_factor').notNull().default(2.5),
     dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+    /** 0 new, 1/2 same-day learning steps (1 and 10 minutes), 3 graduated. */
+    learningStep: smallint('learning_step').notNull().default(3),
+    /** Interval ≥ 21 days after ≥ 4 reviews: counts toward the second progress bar. */
+    mastered: boolean('mastered').notNull().default(false),
     lastReviewedAt: timestamp('last_reviewed_at', { withTimezone: true }),
     updatedAt: updatedAt(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.cardId] }), index('flashcard_states_due_idx').on(t.userId, t.dueAt)],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.cardId] }),
+    index('flashcard_states_due_idx').on(t.userId, t.dueAt),
+    check('flashcard_learning_step_range', sql`${t.learningStep} BETWEEN 0 AND 3`),
+  ],
+);
+
+/**
+ * «میز مطالعه»: decks a user added for study. Studying the desk mixes due cards of
+ * all its decks (interleaved), as in the reference spec §5.3.
+ */
+export const flashcardDeskItems = pgTable(
+  'flashcard_desk_items',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    deckId: uuid('deck_id')
+      .notNull()
+      .references(() => flashcardDecks.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.deckId] })],
 );
 
 /**

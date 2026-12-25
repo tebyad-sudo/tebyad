@@ -71,6 +71,13 @@
       "when": 1798205115564,
       "tag": "0009_discount_scope_attempts_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798208237249,
+      "tag": "0010_flashcard_desk",
+      "breakpoints": true
     }
   ]
 }

@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { Profile } from "@/lib/api";
+import { api, type Profile } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
 import { Card, ErrorCard, Loading } from "@/components/ui";
+import { DeckProgress } from "./progress";
 
-interface Deck {
+export interface Deck {
   id: string;
   title: string;
   description: string | null;
@@ -17,7 +18,13 @@ interface Deck {
   newCount: number;
   /** Bought outright (previous system): open even without a subscription. */
   owned: boolean;
+  canUse: boolean;
   groupIds: string[];
+  studiedCount: number;
+  masteredCount: number;
+  chapterCount: number;
+  source: string | null;
+  onDesk: boolean;
 }
 interface Group { id: string; title: string; coverUrl: string | null; deckIds: string[] }
 
@@ -29,6 +36,11 @@ export function DeckList() {
   const groups = useApi<Group[]>("/flashcards/groups");
   const me = useApi<Profile>("/me");
   const [shelf, setShelf] = useState<string>(ALL);
+
+  async function toggleDesk(d: Deck) {
+    await api(`/flashcards/desk/${d.id}`, { method: d.onDesk ? "DELETE" : "PUT" });
+    decks.reload();
+  }
 
   if (decks.error) return <ErrorCard error={decks.error} />;
   if (!decks.data) return <Loading />;
@@ -46,7 +58,12 @@ export function DeckList() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">فلش‌کارت</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold">فلش‌کارت</h1>
+        <Link href="/flashcards/desk" className="rounded-xl border border-brand px-3 py-1.5 text-sm text-brand">
+          میز مطالعه ({formatNumber(decks.data.filter((d) => d.onDesk).length)})
+        </Link>
+      </div>
       {decks.data.length === 0 && <p className="text-muted">هنوز دسته کارتی منتشر نشده است.</p>}
 
       {shelves.length > 0 && (
@@ -67,10 +84,10 @@ export function DeckList() {
 
       <div className="grid gap-3 sm:grid-cols-2">
         {shown.map((d) => {
-          const locked = !active && !d.owned;
+          const locked = !active && !d.owned && !d.canUse;
           return (
-            <Link key={d.id} href={`/flashcards/${d.id}`}>
-              <Card className={`flex h-full gap-3 hover:border-brand ${locked ? "opacity-70" : ""}`}>
+            <Card key={d.id} className={`flex h-full flex-col gap-3 ${locked ? "opacity-70" : ""}`}>
+              <Link href={`/flashcards/${d.id}`} className="flex gap-3 hover:text-brand">
                 {d.coverUrl && (
                   // Covers come from our own API (logged-in media route); next/image adds nothing here.
                   // eslint-disable-next-line @next/next/no-img-element
@@ -81,12 +98,22 @@ export function DeckList() {
                   {d.description && <p className="line-clamp-2 text-sm text-muted">{d.description}</p>}
                   <p className="text-sm">
                     <span className="text-brand">{formatNumber(d.dueCount)} مرور</span> · {formatNumber(d.newCount)} جدید · {formatNumber(d.cardCount)} کارت
+                    {d.chapterCount > 1 ? ` · ${formatNumber(d.chapterCount)} فصل` : ""}
                   </p>
+                  {d.source && <p className="text-xs text-muted">منبع: {d.source}</p>}
                   {d.owned && <span className="inline-block rounded bg-brand/10 px-1.5 text-xs text-brand">خریداری‌شده</span>}
                   {locked && <span className="inline-block text-xs text-muted">🔒 نیاز به اشتراک</span>}
                 </div>
-              </Card>
-            </Link>
+              </Link>
+              <DeckProgress total={d.cardCount} studied={d.studiedCount} mastered={d.masteredCount} />
+              <button
+                onClick={() => void toggleDesk(d)}
+                aria-pressed={d.onDesk}
+                className={`mt-auto rounded-xl border px-3 py-1.5 text-sm ${d.onDesk ? "border-border text-muted" : "border-brand text-brand"}`}
+              >
+                {d.onDesk ? "✓ در میز مطالعه" : "افزودن به میز مطالعه"}
+              </button>
+            </Card>
           );
         })}
       </div>

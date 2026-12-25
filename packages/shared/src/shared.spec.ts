@@ -6,6 +6,10 @@ import {
   normalizePersian,
   scoreExam,
   sm2Review,
+  scheduleCard,
+  newCardSchedule,
+  fuzzInterval,
+  fuzzUnit,
   SM2_INITIAL,
   toEnglishDigits,
   formatToman,
@@ -116,7 +120,7 @@ describe('sm2Review', () => {
     expect(s).toMatchObject({ repetitions: 2, intervalDays: 6 });
     s = sm2Review(s, 4);
     expect(s.repetitions).toBe(3);
-    expect(s.intervalDays).toBe(Math.round(6 * s.easeFactor));
+    expect(s.intervalDays).toBe(Math.ceil(6 * s.easeFactor));
   });
 
   it('resets on failure and never drops ease below 1.3', () => {
@@ -127,6 +131,74 @@ describe('sm2Review', () => {
 
   it('rejects invalid grades', () => {
     expect(() => sm2Review(SM2_INITIAL, 6 as never)).toThrow(RangeError);
+  });
+});
+
+describe('scheduleCard (reference §5.3, DEC-072)', () => {
+  const t0 = new Date('2027-01-01T08:00:00Z');
+  const min = (d: Date) => (d.getTime() - t0.getTime()) / 60_000;
+  const days = (d: Date, from: Date) => Math.round((d.getTime() - from.getTime()) / 86_400_000);
+
+  it('runs a new card through the 1- and 10-minute steps before day 1', () => {
+    let s = scheduleCard(newCardSchedule(t0), 1, t0);
+    expect(s).toMatchObject({ learningStep: 1, repetitions: 0 });
+    expect(min(s.dueAt)).toBe(1);
+    s = scheduleCard(s, 4, t0);
+    expect(s.learningStep).toBe(2);
+    expect(min(s.dueAt)).toBe(10);
+    s = scheduleCard(s, 4, t0);
+    expect(s).toMatchObject({ learningStep: 3, repetitions: 1, intervalDays: 1 });
+  });
+
+  it('graduates a new card at once on «آسان»', () => {
+    const s = scheduleCard(newCardSchedule(t0), 5, t0);
+    expect(s).toMatchObject({ learningStep: 3, repetitions: 1, intervalDays: 1 });
+  });
+
+  it('restarts learning on «دوباره» at the 10-minute step', () => {
+    let s = scheduleCard(newCardSchedule(t0), 3, t0);
+    expect(s.learningStep).toBe(2);
+    s = scheduleCard(s, 1, t0);
+    expect(s.learningStep).toBe(1);
+    expect(min(s.dueAt)).toBe(1);
+  });
+
+  it('applies the Wozniak ease formula with floor 1.3 and resets a lapsed card to 1 day', () => {
+    const graduated = { repetitions: 5, intervalDays: 40, easeFactor: 1.35, learningStep: 3 as const, dueAt: t0, mastered: true };
+    const s = scheduleCard(graduated, 1, t0);
+    expect(s).toMatchObject({ repetitions: 0, intervalDays: 1, easeFactor: 1.3, learningStep: 3, mastered: false });
+    expect(days(s.dueAt, t0)).toBe(1);
+  });
+
+  it('marks a card mastered at 21+ days after 4 reviews', () => {
+    let s = scheduleCard(newCardSchedule(t0), 5, t0, 'a');
+    let at = t0;
+    for (const seed of ['b', 'c', 'd']) {
+      at = s.dueAt;
+      s = scheduleCard(s, 5, at, seed);
+    }
+    expect(s.repetitions).toBe(4);
+    expect(s.intervalDays).toBeGreaterThanOrEqual(21);
+    expect(s.mastered).toBe(true);
+  });
+
+  it('is deterministic for the same seed (offline devices and server replay agree)', () => {
+    const g = { repetitions: 3, intervalDays: 30, easeFactor: 2.5, learningStep: 3 as const, dueAt: t0, mastered: true };
+    expect(scheduleCard(g, 4, t0, 'card-1|2027').dueAt).toEqual(scheduleCard(g, 4, t0, 'card-1|2027').dueAt);
+  });
+
+  it('fuzzes only above 6 days, within ±5% (at least ±1 day)', () => {
+    expect(fuzzInterval(6, 0.99)).toBe(6);
+    expect(fuzzInterval(100, 0)).toBe(95);
+    expect(fuzzInterval(100, 0.9999)).toBe(105);
+    expect(fuzzInterval(10, 0)).toBe(9);
+    const u = fuzzUnit('x');
+    expect(u).toBeGreaterThanOrEqual(0);
+    expect(u).toBeLessThan(1);
+  });
+
+  it('rejects invalid grades', () => {
+    expect(() => scheduleCard(newCardSchedule(t0), 7 as never, t0)).toThrow(RangeError);
   });
 });
 

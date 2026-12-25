@@ -28,8 +28,9 @@ function read(): PendingReview[] {
 
 const write = (items: PendingReview[]) => localStorage.setItem(KEY, JSON.stringify(items));
 
-export function enqueueReview(cardId: string, grade: number) {
-  write([...read(), { clientReviewId: crypto.randomUUID(), cardId, grade, reviewedAt: new Date().toISOString() }]);
+/** `reviewedAt` must be the same instant the device used for its local schedule (fuzz seed). */
+export function enqueueReview(cardId: string, grade: number, reviewedAt: Date = new Date()) {
+  write([...read(), { clientReviewId: crypto.randomUUID(), cardId, grade, reviewedAt: reviewedAt.toISOString() }]);
 }
 
 export const pendingCount = () => read().length;

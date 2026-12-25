@@ -32,6 +32,8 @@ export const deckUpdateSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).nullable().optional(),
   isPublished: z.boolean(),
+  /** «منبع» shown on the deck page. */
+  source: z.string().trim().max(300).nullable().optional(),
 });
 export type DeckUpdate = z.infer<typeof deckUpdateSchema>;
 

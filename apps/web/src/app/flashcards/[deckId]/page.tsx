@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Loading } from "@/components/ui";
-import { StudySession } from "./study-session";
+import { StudySession } from "../study-session";
 
 async function FromParams({ params }: { params: PageProps<"/flashcards/[deckId]">["params"] }) {
   const { deckId } = await params;
