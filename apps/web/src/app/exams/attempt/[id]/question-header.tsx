@@ -7,6 +7,8 @@ interface HeaderQuestion {
   source: "national" | "authored";
   year: number | null;
   lesson: string | null;
+  /** Sub-topic, when the question has one (sample-content import). */
+  topic?: string | null;
   difficulty: number | null;
   percentCorrect: number | null;
 }
@@ -27,6 +29,7 @@ export function QuestionHeader({ q, total }: { q: HeaderQuestion; total: number 
   const chips = [
     q.source === "national" ? `کشوری${q.year ? ` ${formatNumber(q.year)}` : ""}` : "تألیفی",
     q.lesson,
+    q.topic ?? null,
     level ? `سختی: ${DIFFICULTY[level]}` : null,
   ].filter((c): c is string => Boolean(c));
   return (

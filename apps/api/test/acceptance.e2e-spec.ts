@@ -79,7 +79,7 @@ describe('acceptance matrix §11 (e2e)', () => {
     const r = await login(app, fakeMobile());
     const token = r.body.token as string;
     await http().patch('/api/me').set(bearer(token)).send({ firstName: 'نام', lastName: 'نمونه', academicLevel: 'دانشجو' }).expect(200);
-    const res = await http().post('/api/assistant/ask').set(bearer(token)).send({ question: 'زخفضقثصیبلا موضوعی که هیچ مقاله‌ای ندارد' });
+    const res = await http().post('/api/assistant/ask').set(bearer(token)).send({ question: 'ژژظظققغغ ثثخخضضصص ذذطططط' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ answer: NO_ANSWER, grounded: false, sources: [] });
   });

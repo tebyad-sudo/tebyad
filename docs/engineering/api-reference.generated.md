@@ -2,6 +2,9 @@
 |---|---|---|---|---|
 | account | `POST` | `/api/me/mobile/request` | ورود |  |
 | account | `POST` | `/api/me/mobile/confirm` | ورود |  |
+| account | `GET` | `/api/me/code` | ورود |  |
+| account | `GET` | `/api/admin/users/by-code/:code` | نقش: support_agent |  |
+| account | `POST` | `/api/admin/users/:id/mobile` | نقش: support_agent |  |
 | admin | `GET` | `/api/admin/mfa` | ورود |  |
 | admin | `POST` | `/api/admin/mfa/enroll` | ورود |  |
 | admin | `POST` | `/api/admin/mfa/confirm` | ورود |  |
@@ -202,4 +205,4 @@
 | users | `POST` | `/api/me/onboarding` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 201 routes -->
+<!-- 204 routes -->
