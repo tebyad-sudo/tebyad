@@ -92,7 +92,8 @@ pnpm --filter api test:e2e                         # end-to-end روی Postgres 
 1. **آرشیو پیوسته WAL:** سرویس `db` با `archive_mode=on` هر فایل WAL را با `archive-wal.sh` به S3 می‌فرستد؛ `archive_timeout=300`
    یعنی حداکثر ۵ دقیقه داده در سرور کم‌کار از دست می‌رود (RPO ≈ ۵ دقیقه). بدون `WALG_S3_PREFIX` اسکریپت کاری نمی‌کند (توسعه).
 2. **پشتیبان پایه روزانه:** سرویس `backup` (پروفایل `backup`) اگر هیچ پشتیبانی نباشد فوراً یکی می‌گیرد، بعد هر روز ساعت
-   `BACKUP_HOUR` (UTC) و پس از آن `wal-g delete retain FULL $WALG_RETAIN_FULL` (پیش‌فرض ۷ نسخه کامل).
+   `BACKUP_HOUR` (UTC) و فقط پس از موفقیت آن `wal-g delete retain FULL $WALG_RETAIN_FULL` (پیش‌فرض ۷ نسخه کامل). برای هشدار، در
+   Uptime Kuma یک مانیتور از نوع Push (بازه ۲۵ ساعت) بسازید و نشانی‌اش را در `BACKUP_HEARTBEAT_URL` بگذارید: فقط پس از پشتیبان موفق صدا زده می‌شود.
 3. **آزمون بازیابی ماهانه:** `docker compose --profile backup run --rm restore-check` آخرین پشتیبان را در حجم موقت بازیابی،
    WAL را تا آخر اجرا و بررسی‌های سلامت را اجرا می‌کند (تعداد کاربران، **توازن دفتر مالی**)؛ خروجی `RESTORE OK`. نتیجه را در
    گزارش ماهانه ثبت کنید.

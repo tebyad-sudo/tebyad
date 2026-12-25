@@ -32,12 +32,14 @@ POST /api/payments/checkout   Idempotency-Key: <uuid>
 
 ## ۳. بازگشت از درگاه
 
-`GET|POST /api/payments/callback` (عمومی). مراحل: یافتن پرداخت با `authority` ← `SELECT … FOR UPDATE` ← اگر قبلاً
-`paid`/`failed` بوده، کاری نمی‌کند ← `gateway.verify()` سرور-به-سرور ← موفق: سند دفتر
+`GET|POST /api/payments/callback` (عمومی). مراحل: یافتن پرداخت با `authority` ← اگر قبلاً `paid` بوده، کاری نمی‌کند ←
+`gateway.verify()` سرور-به-سرور (بیرون از تراکنش) ← `SELECT … FOR UPDATE` و بررسی دوباره وضعیت ← موفق: سند دفتر
 (`DR gateway_clearing / CR subscription_revenue` یا `CR user_wallet` برای شارژ) با کلید `payment:<id>`، ثبت دوره ←
 ریدایرکت ۳۰۳ به `/payments/result?id=…`.
 
-پرداختی که در مهلت (`PAYMENT_PENDING_TTL_MINUTES`) تأیید نشود `cancelled` می‌شود و مصرف کد تخفیفش آزاد می‌شود؛ اگر کاربر
+کار زمان‌بندی‌شده `expirePending` هر پرداخت باز قدیمی‌تر از ۵ دقیقه را از درگاه می‌پرسد، پس خرید کاربری که به سایت برنگشته هم فعال
+می‌شود. «پرداخت نشده» پس از مهلت (`PAYMENT_PENDING_TTL_MINUTES`) `cancelled` می‌شود. پاسخ نامعلوم (timeout، خطای موقت) پرداخت را
+باز نگه می‌دارد؛ پس از ۲۴ ساعت بی‌پاسخ `cancelled` و هشدار `payment_unanswered` به مالی. لغو، مصرف کد تخفیف را آزاد می‌کند؛ اگر کاربر
 بعداً از درگاه برگردد و پول واقعاً رسیده باشد، باز هم تأیید و اعمال می‌شود (پول کاربر گم نمی‌شود).
 
 خرید تکی محصول (دوره، کانال، پادکست، کتاب، فلش‌کارت): قیمت تخفیف زمان‌دار در لحظه checkout ثابت می‌شود؛ پس از پرداخت
@@ -47,7 +49,8 @@ POST /api/payments/checkout   Idempotency-Key: <uuid>
 
 درصدی (گرد به پایین) یا مبلغ ثابت (حداکثر تا قیمت)، بازه زمانی، سقف کل، سقف هر کاربر، فعال/غیرفعال، و دامنه
 (`all`، `subscription`، `product` با `productId`؛ نامتناسب = `400 DISCOUNT_NOT_APPLICABLE`). شمارش مصرف با قفل
-ردیف کد انجام می‌شود تا دو خرید هم‌زمان از سقف عبور نکنند. پرداخت‌های `pending` هم مصرف حساب می‌شوند تا منقضی شوند.
+ردیف کد انجام می‌شود تا دو خرید هم‌زمان از سقف عبور نکنند. پرداخت‌های `pending` هم مصرف حساب می‌شوند تا منقضی شوند؛ ولی
+تلاش تازه خود کاربر با همان کد، خرید نیمه‌کاره قبلی‌اش را لغو می‌کند. اگر آن خرید لغوشده بعداً پرداخت شود و کد مصرف شده باشد، مبلغ به کیف پول می‌رود.
 
 ### کد شخصی و قیف تمدید (`DEC-076`، PAY-02)
 
@@ -60,11 +63,11 @@ POST /api/payments/checkout   Idempotency-Key: <uuid>
 | یادآوری | `renewalReminderDays` = ۵ روز قبل از پایان | هر دسترسی، آزمایشی هم | پیامک + درون‌برنامه + پوش، یک‌بار در همان بازه | `NotificationsService.remindExpiring` (روزانه) |
 | کد تمدید | `renewalDiscountDaysBefore` = ۳ روز قبل | فقط اشتراک پرداختی | کد شخصی `RN…` با `renewalDiscountPercent` = ۲۰٪ | `RenewalFunnelService` (هر ساعت) |
 | کد بازگشت | `winbackDaysAfter` = ۳ روز بعد (تا ۷ روز پس از آن) | هر کسی که برنگشته | کد شخصی `WB…` با `winbackDiscountPercent` = ۵۰٪ | همان |
-| فرجه | `expiryGraceHours` = ۳ ساعت | کاربری که ۳۰ دقیقه پیش از پایان در اپ بوده (`sessions.last_seen_at`) | دسترسی تا پایان + فرجه باز می‌ماند؛ `access.grace = true` | `UsersService.currentAccess` |
+| فرجه | `expiryGraceHours` = ۳ ساعت | کاربری که ۳۰ دقیقه پیش از پایان در اپ بوده (`subscription_periods.in_use_at_end`) | دسترسی تا پایان + فرجه باز می‌ماند؛ `access.grace = true` | `UsersService.currentAccess` |
 
 کدها یک‌بارمصرف، فقط اشتراک، با اعتبار `renewalCodeValidDays` = ۷ روزند و بدون حروف شبیه‌به‌هم (۰/O، ۱/I). هر مرحله پیش از
 ساخت کد قبلی خودش را می‌جوید، پس اجرای دوباره کد تکراری نمی‌سازد. درصد ۰ یا روز ۰ آن مرحله را خاموش می‌کند. همه مقادیر در پنل
-«تنظیمات» قابل تغییرند. فرجه چیزی در دیتابیس نمی‌نویسد؛ از دوره و نشست حساب می‌شود و دوبار داده نمی‌شود.
+«تنظیمات» قابل تغییرند. فرجه دوره تازه‌ای نمی‌سازد؛ از پایان دوره و `in_use_at_end` حساب می‌شود و دوبار داده نمی‌شود.
 
 ### هشدار «پرداخت موفق، فعال‌سازی ناموفق» (`DEC-078`)
 
@@ -90,7 +93,7 @@ POST /api/payments/checkout   Idempotency-Key: <uuid>
 تأیید شده و دوباره اعطا نمی‌شود). خطا یا timeout تأیید پرداخت را `pending` نگه می‌دارد تا بازگشت بعدی یا تطبیق.
 آزمون: `test/zarinpal.e2e-spec.ts` با سرور جعلی. پیش از راه‌اندازی یک خرید واقعی کوچک در sandbox و سپس با کلید اصلی.
 
-درگاه دیگر: یک کلاس `extends PaymentGateway` با `request()` و `verify()` بنویسید، در `gateway-provider.ts` و enum
+درگاه دیگر: یک کلاس `extends PaymentGateway` با `request()`، `verify()` و `inquire()` بنویسید (`final: false` = پاسخ نامعلوم، دوباره پرسیده شود)، در `gateway-provider.ts` و enum
 `PAYMENT_GATEWAY` ثبت کنید. اگر درگاه نام پارامتر دیگری برای authority دارد، در `handleCallback` اضافه شود. آزمون e2e با
 mock HTTP درگاه.
 

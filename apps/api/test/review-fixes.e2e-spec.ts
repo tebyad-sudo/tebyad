@@ -1,12 +1,17 @@
 /** Regression tests for the v0.7.0 code review. The payment gateway is a scripted stub. */
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { INestApplication } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { DB, type Db } from '../src/db/database.module.js';
 import { SmsSender } from '../src/modules/auth/sms.js';
+import { AdminCoursesService } from '../src/modules/courses/admin-courses.service.js';
 import { CertificateRenderer } from '../src/modules/courses/certificate-renderer.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
 import { type GatewayAnswer, PaymentGateway } from '../src/modules/payments/gateway.js';
@@ -285,6 +290,14 @@ describe('review fixes (e2e)', () => {
     const second = (await issue().expect(201)).body;
     expect(second).toMatchObject({ id: first.id, hasPdf: true });
     render.mockRestore();
+  });
+
+  it('a refused video upload leaves no temporary file', async () => {
+    const path = join(tmpdir(), `up-${randomUUID()}.mp4`);
+    await writeFile(path, 'x');
+    const upload = app.get(AdminCoursesService).addVideo({ chapterId: randomUUID(), title: 'ویدیو', sortOrder: 0 }, { path, originalname: 'a.mp4' }, { userId: randomUUID() } as never);
+    await expect(upload).rejects.toMatchObject({ response: { code: 'CHAPTER_NOT_FOUND' } });
+    expect(existsSync(path)).toBe(false);
   });
 
   it('files: a read error answers 500 and the server keeps running; old audio and PDF paths are closed', async () => {
