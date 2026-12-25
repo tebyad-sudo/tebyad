@@ -88,6 +88,7 @@ interface FunnelSettings {
   expiryGraceHours: number;
   examsFreeToTake: boolean;
   examExplanationRequiresSubscription: boolean;
+  supportNewTicketSms: boolean;
 }
 
 const FUNNEL_FIELDS: { key: keyof FunnelSettings; label: string }[] = [
@@ -128,7 +129,7 @@ export function RenewalSettingsAdmin() {
 
   return (
     <Card className="space-y-4">
-      <h2 className="font-bold">تمدید اشتراک و آزمون رایگان</h2>
+      <h2 className="font-bold">تمدید اشتراک، آزمون رایگان و هشدارها</h2>
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
         {FUNNEL_FIELDS.map((f) => (
           <Input key={f.key} label={f.label} inputMode="numeric" value={val(f.key) as string} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
@@ -140,6 +141,10 @@ export function RenewalSettingsAdmin() {
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={val("examExplanationRequiresSubscription") as boolean} onChange={(e) => setForm({ ...form, examExplanationRequiresSubscription: e.target.checked })} />
           پاسخ تشریحی فقط برای مشترکان
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={val("supportNewTicketSms") as boolean} onChange={(e) => setForm({ ...form, supportNewTicketSms: e.target.checked })} />
+          پیامک آنی به پشتیبان‌ها برای هر تیکت جدید
         </label>
         <div className="flex items-end">
           <Button type="submit">ذخیره</Button>

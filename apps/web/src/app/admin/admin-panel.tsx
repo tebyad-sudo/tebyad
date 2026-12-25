@@ -7,6 +7,7 @@ import { Card, ErrorCard, Loading } from "@/components/ui";
 import { CatalogAdmin } from "./catalog/catalog-admin";
 import { ContentAdmin } from "./content-admin";
 import { FinanceAdmin } from "./finance-admin";
+import { KpiAdmin } from "./kpi-admin";
 import { SupportAdmin } from "./support-admin";
 import { MfaGate } from "./mfa-gate";
 import { SecurityAdmin } from "./security-admin";
@@ -14,6 +15,7 @@ import { RenewalSettingsAdmin, SettingsAdmin } from "./settings-admin";
 import { UsersAdmin } from "./users-admin";
 
 const SECTIONS = [
+  { key: "kpi", label: "داشبورد", role: ["finance_admin", "ads_admin", "content_admin", "support_agent", "tech_admin"] },
   { key: "catalog", label: "محصولات", role: ["content_admin", "finance_admin"] },
   { key: "content", label: "محتوا", role: "content_admin" },
   { key: "finance", label: "مالی", role: "finance_admin" },
@@ -60,6 +62,7 @@ export function AdminPanel() {
             </button>
           ))}
         </div>
+        {current === "kpi" && <KpiAdmin />}
         {current === "catalog" && <CatalogAdmin />}
         {current === "content" && <ContentAdmin />}
         {current === "finance" && <FinanceAdmin />}

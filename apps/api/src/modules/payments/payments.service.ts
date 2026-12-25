@@ -1,3 +1,4 @@
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { discountFor } from '@tebyad/shared';
 import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
@@ -67,6 +68,7 @@ export class PaymentsService {
     private readonly gateway: PaymentGateway,
     private readonly ledger: LedgerService,
     private readonly settings: SettingsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private callbackUrl(): string {
@@ -196,12 +198,30 @@ export class PaymentsService {
 
   private async settle(paymentId: string, authority: string, query: Record<string, string>) {
     const found = { id: paymentId };
+    let verified = false;
+    try {
+      await this.settleTx(found, authority, query, () => (verified = true));
+    } catch (e) {
+      // Money taken at the gateway but our side failed: tell finance and support now
+      // (reference spec §8). The payment stays pending, so reconcile retries it.
+      if (verified) {
+        this.log.error(`payment ${paymentId} verified at gateway but activation failed: ${(e as Error).message}`);
+        await this.notifications
+          .alertStaff(['finance_admin', 'support_agent'], 'payment_activation_failed', { key: `payment:${paymentId}`, paymentId })
+          .catch((err: unknown) => this.log.error(`staff alert failed: ${String(err)}`));
+      }
+      throw e;
+    }
+  }
+
+  private async settleTx(found: { id: string }, authority: string, query: Record<string, string>, onVerified: () => void) {
     await this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT 1 FROM ${payments} WHERE ${payments.id} = ${found.id} FOR UPDATE`);
       const [p] = await tx.select().from(payments).where(eq(payments.id, found.id));
       // "cancelled" = expired while the user was still at the gateway: still verify, the money may have arrived.
       if (!p || (p.status !== 'pending' && p.status !== 'cancelled')) return;
       const result = await this.gateway.verify({ authority, amountRial: p.amountRial - p.discountRial, query });
+      if (result.ok) onVerified();
       if (!result.ok) {
         await tx.update(payments).set({ status: 'failed', gatewayRaw: { reason: result.reason, raw: result.raw } }).where(eq(payments.id, p.id));
         await tx.delete(discountRedemptions).where(eq(discountRedemptions.paymentId, p.id));

@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { sendNotification, WebPushError } from 'web-push';
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { notifications, pushSubscriptions, users } from '../../db/schema/index.js';
+import { notifications, pushSubscriptions, userRoles, users } from '../../db/schema/index.js';
 import { SmsSender } from '../auth/sms.js';
 import { JobsService, QUEUES } from '../jobs/jobs.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -93,6 +93,28 @@ export class NotificationsService implements OnModuleInit {
       .returning({ id: notifications.id, channel: notifications.channel });
     for (const r of rows) if (r.channel !== 'in_app') await this.jobs.send(QUEUES.notificationSend, { notificationId: r.id }, { singletonKey: r.id });
     return rows;
+  }
+
+  /**
+   * Alerts staff with any of `roles` (active accounts, at most 20). `key` makes it
+   * idempotent: the same alert is not sent twice within a day.
+   */
+  async alertStaff(roles: (typeof userRoles.$inferSelect)['role'][], template: TemplateName, payload: Record<string, unknown> & { key: string }, channels: Channel[] = ['in_app', 'sms']) {
+    const already = await this.db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(and(eq(notifications.template, template), sql`${notifications.payload}->>'key' = ${payload.key}`, gt(notifications.createdAt, new Date(Date.now() - 86_400_000))))
+      .limit(1);
+    if (already.length > 0) return 0;
+    const staff = await this.db
+      .selectDistinct({ id: users.id })
+      .from(userRoles)
+      .innerJoin(users, eq(users.id, userRoles.userId))
+      .where(and(inArray(userRoles.role, roles), eq(users.status, 'active')))
+      .limit(20);
+    for (const s of staff) await this.notify(s.id, template, payload, channels);
+    if (staff.length === 0) this.log.warn(`no staff with roles ${roles.join(',')} for ${template}`);
+    return staff.length;
   }
 
   async deliver(notificationId: string): Promise<void> {

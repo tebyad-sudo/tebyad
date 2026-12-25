@@ -1,4 +1,6 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiError } from '../../common/errors.js';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { clientIp } from '../../common/request-info.js';
@@ -20,6 +22,13 @@ import {
 } from './exams.schemas.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { ExamsService } from './exams.service.js';
+
+const excelImportSchema = z.object({
+  examId: z.uuid().optional(),
+  lessonId: z.uuid().optional(),
+  isPublished: z.enum(['true', 'false']).default('false'),
+  dryRun: z.enum(['true', 'false']).default('false'),
+});
 
 @Controller()
 export class ExamsController {
@@ -123,6 +132,14 @@ export class AdminExamsController {
   @Put('exams/:id')
   updateExam(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Param('id', { schema: z.uuid() }) id: string, @Body({ schema: examSchema }) dto: ExamInput) {
     return this.svc.updateExam(id, dto, this.actor(auth, req));
+  }
+
+  /** ADM-01: questions from an .xlsx (columns in docs/engineering/exams.md). dryRun=true only checks. */
+  @Post('questions/import-excel')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
+  importExcel(@CurrentAuth() auth: AuthContext, @Req() req: Request, @UploadedFile() file: Express.Multer.File | undefined, @Body({ schema: excelImportSchema }) dto: z.infer<typeof excelImportSchema>) {
+    if (!file) throw new ApiError(HttpStatus.BAD_REQUEST, 'FILE_REQUIRED', 'فایل اکسل را انتخاب کنید');
+    return this.svc.importQuestionsExcel(file.buffer, { examId: dto.examId, lessonId: dto.lessonId, isPublished: dto.isPublished === 'true', dryRun: dto.dryRun === 'true' }, this.actor(auth, req));
   }
 
   @Get('questions')

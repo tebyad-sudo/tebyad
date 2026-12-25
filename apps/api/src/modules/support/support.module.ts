@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { type AuthContext, CurrentAuth } from '../auth/auth.guard.js';
 import { Roles } from '../auth/roles.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 const body = z.string().trim().min(2).max(5000);
 const createSchema = z.object({ subject: z.string().trim().min(3).max(150), category: z.enum(['account', 'payment', 'content', 'technical', 'other']).default('other'), body });
@@ -31,6 +32,7 @@ export class SupportService {
     @InjectDb() private readonly db: Db,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
+    private readonly settings: SettingsService,
   ) {}
 
   async create(userId: string, dto: z.infer<typeof createSchema>) {
@@ -39,11 +41,15 @@ export class SupportService {
       .from(supportTickets)
       .where(and(eq(supportTickets.userId, userId), sql`${supportTickets.status} <> 'closed'`));
     if (open!.n >= MAX_OPEN_TICKETS) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'TOO_MANY_TICKETS', 'تعداد تیکت‌های باز شما زیاد است؛ لطفاً منتظر پاسخ بمانید');
-    return this.db.transaction(async (tx) => {
+    const ticket = await this.db.transaction(async (tx) => {
       const [t] = await tx.insert(supportTickets).values({ userId, subject: sanitizePlain(dto.subject), category: dto.category, status: 'waiting_staff' }).returning();
       await tx.insert(ticketMessages).values({ ticketId: t!.id, authorUserId: userId, body: sanitizePlain(dto.body) });
       return t!;
     });
+    // Instant alert to support agents (reference spec §8); in-app always, SMS when switched on.
+    const channels = (await this.settings.get()).supportNewTicketSms ? (['in_app', 'sms'] as const) : (['in_app'] as const);
+    await this.notifications.alertStaff(['support_agent'], 'support_new_ticket', { key: `ticket:${ticket.id}`, subject: ticket.subject, ticketId: ticket.id }, [...channels]);
+    return ticket;
   }
 
   listOwn(userId: string) {

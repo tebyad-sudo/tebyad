@@ -31,6 +31,8 @@ export interface AppSettings {
   renewalCodeValidDays: number;
   /** PAY-02: a subscription that ends while the user is in the app stays open this long. */
   expiryGraceHours: number;
+  /** SMS (and in-app) to support agents when a user opens a ticket. */
+  supportNewTicketSms: boolean;
 }
 
 /** Number settings: key, min, max. */
@@ -55,6 +57,7 @@ export const settingsUpdateSchema = z
     legacyUsersGetTrial: z.boolean(),
     examExplanationRequiresSubscription: z.boolean(),
     examsFreeToTake: z.boolean(),
+    supportNewTicketSms: z.boolean(),
     profileGiftRial: rialString,
     walletTopupMinRial: rialString,
     walletTopupMaxRial: rialString.nullable(),
@@ -96,6 +99,7 @@ export class SettingsService {
       winbackDiscountPercent: 50,
       renewalCodeValidDays: 7,
       expiryGraceHours: 3,
+      supportNewTicketSms: true,
     };
   }
 
@@ -106,12 +110,13 @@ export class SettingsService {
     const d = this.defaults();
     const big = (k: string, fallback: bigint) => (typeof stored[k] === 'string' ? BigInt(stored[k] as string) : fallback);
     const num = (k: NumberKey) => (typeof stored[k] === 'number' ? (stored[k] as number) : d[k]);
-    const bool = (k: 'legacyUsersGetTrial' | 'examExplanationRequiresSubscription' | 'examsFreeToTake') => (typeof stored[k] === 'boolean' ? (stored[k] as boolean) : d[k]);
+    const bool = (k: 'legacyUsersGetTrial' | 'examExplanationRequiresSubscription' | 'examsFreeToTake' | 'supportNewTicketSms') => (typeof stored[k] === 'boolean' ? (stored[k] as boolean) : d[k]);
     const value: AppSettings = {
       ...(Object.fromEntries(Object.keys(NUMBER_SETTINGS).map((k) => [k, num(k as NumberKey)])) as Record<NumberKey, number>),
       legacyUsersGetTrial: bool('legacyUsersGetTrial'),
       examExplanationRequiresSubscription: bool('examExplanationRequiresSubscription'),
       examsFreeToTake: bool('examsFreeToTake'),
+      supportNewTicketSms: bool('supportNewTicketSms'),
       profileGiftRial: big('profileGiftRial', d.profileGiftRial),
       walletTopupMinRial: big('walletTopupMinRial', d.walletTopupMinRial),
       walletTopupMaxRial: 'walletTopupMaxRial' in stored ? (stored.walletTopupMaxRial === null ? null : BigInt(stored.walletTopupMaxRial as string)) : d.walletTopupMaxRial,

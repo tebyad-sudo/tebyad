@@ -4,6 +4,8 @@ import { and, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
+import { cellHtml, failIfErrors, readExcelRows, type RowError } from '../../common/excel-rows.js';
+import { normalizePersian } from '@tebyad/shared';
 import { flashcardDecks, flashcards, products } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import { StorageProvider } from '../storage/storage.js';
@@ -66,6 +68,73 @@ export class AdminFlashcardsService {
     const after = await this.deck(id);
     await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: 'flashcard_deck.update', entityType: 'flashcard_deck', entityId: id, before, after });
     return after;
+  }
+
+  /**
+   * Excel import (ADM-01): one card per row (front, back, optional chapter and id).
+   * Into an existing deck cards with the same id (or, without an id, the same
+   * front text) are updated, others added; nothing is removed. A new deck starts
+   * unpublished. Every row is checked first; one bad row imports nothing.
+   */
+  async importExcel(buffer: Buffer, opts: { deckId?: string; title?: string; dryRun: boolean }, actor: Actor) {
+    const rows = await readExcelRows(buffer, {
+      front: ['رو', 'روی کارت', 'سوال', 'سؤال', 'front'],
+      back: ['پشت', 'پشت کارت', 'پاسخ', 'جواب', 'back'],
+      chapter: ['فصل', 'بخش', 'chapter'],
+      id: ['شناسه', 'کد', 'guid'],
+    });
+    if (rows.length === 0) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'EXCEL_EMPTY', 'هیچ کارتی در فایل نبود');
+    if (!opts.deckId && !opts.title) throw new ApiError(HttpStatus.BAD_REQUEST, 'TITLE_REQUIRED', 'برای دک جدید عنوان لازم است');
+    if (opts.deckId) await this.deck(opts.deckId);
+    const errors: RowError[] = [];
+    const seen = new Map<string, number>();
+    const cards: { ankiGuid: string; frontHtml: string; backHtml: string; chapter: string | null }[] = [];
+    for (const r of rows) {
+      if (!r.front || !r.back) {
+        errors.push({ row: r.__row, message: 'روی کارت و پشت کارت هر دو لازم است' });
+        continue;
+      }
+      const guid = `xlsx:${r.id ? sanitizePlain(r.id).slice(0, 100) : createHash('sha1').update(normalizePersian(r.front)).digest('hex')}`;
+      const dup = seen.get(guid);
+      if (dup) {
+        errors.push({ row: r.__row, message: `تکراری با ردیف ${dup}` });
+        continue;
+      }
+      seen.set(guid, r.__row);
+      cards.push({ ankiGuid: guid, frontHtml: cellHtml(r.front), backHtml: cellHtml(r.back), chapter: r.chapter ? sanitizePlain(r.chapter).slice(0, 200) : null });
+    }
+    failIfErrors(errors);
+    if (opts.dryRun) return { imported: 0, valid: cards.length, dryRun: true, deck: null };
+
+    const deckId = await this.db.transaction(async (tx) => {
+      let id = opts.deckId;
+      if (!id) {
+        const [p] = await tx
+          .insert(products)
+          .values({ kind: 'flashcard_deck', slug: deckSlug(), title: sanitizePlain(opts.title!), accessMode: 'subscription', isPublished: false })
+          .returning({ id: products.id });
+        await tx.insert(flashcardDecks).values({ id: p!.id, sourceFileName: 'excel' });
+        id = p!.id;
+      }
+      const [{ max }] = (await tx.select({ max: sql<number>`coalesce(max(${flashcards.sortOrder}), -1)::int` }).from(flashcards).where(eq(flashcards.deckId, id))) as [{ max: number }];
+      const values = cards.map((c, i) => ({ ...c, deckId: id!, sortOrder: max + 1 + i }));
+      for (let i = 0; i < values.length; i += CHUNK) {
+        await tx
+          .insert(flashcards)
+          .values(values.slice(i, i + CHUNK))
+          .onConflictDoUpdate({
+            target: [flashcards.deckId, flashcards.ankiGuid],
+            set: { frontHtml: sql`excluded.front_html`, backHtml: sql`excluded.back_html`, chapter: sql`excluded.chapter`, updatedAt: new Date() },
+          });
+      }
+      await tx
+        .update(flashcardDecks)
+        .set({ cardCount: sql`(SELECT count(*)::int FROM ${flashcards} WHERE ${flashcards.deckId} = ${id})`, importedAt: new Date() })
+        .where(eq(flashcardDecks.id, id));
+      await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: 'flashcard_deck.import_excel', entityType: 'flashcard_deck', entityId: id, after: { cards: cards.length } }, tx);
+      return id;
+    });
+    return { imported: cards.length, valid: cards.length, dryRun: false, deck: await this.deck(deckId) };
   }
 
   /**

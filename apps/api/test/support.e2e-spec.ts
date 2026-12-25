@@ -44,7 +44,7 @@ describe('support & notifications (e2e)', () => {
 
     // JOBS_MODE=off: deliver the queued SMS inline
     const db = app.get<Db>(DB);
-    const queued = await db.execute<{ id: string }>(sql`SELECT id FROM notifications WHERE channel = 'sms' AND status = 'queued' AND payload->>'ticketId' = ${t.body.id}`);
+    const queued = await db.execute<{ id: string }>(sql`SELECT id FROM notifications WHERE channel = 'sms' AND status = 'queued' AND template = 'ticket_reply' AND payload->>'ticketId' = ${t.body.id}`);
     await app.get(NotificationsService).deliver(queued.rows[0]!.id);
     expect(ConsoleSmsProvider.texts.get(mobile)).toContain('مشکل پرداخت');
 

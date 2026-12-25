@@ -1,8 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, ilike, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
+import { cellHtml, failIfErrors, readExcelRows, type RowError } from '../../common/excel-rows.js';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
+import { toEnglishDigits } from '@tebyad/shared';
 import { exams, lessons, questionOptions, questions } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { ExamInput, QuestionInput } from './exams.schemas.js';
@@ -77,6 +79,80 @@ export class AdminExamsService {
       stemHtml: sanitizeRichHtml(input.stemHtml),
       explanationHtml: input.explanationHtml ? sanitizeRichHtml(input.explanationHtml) : null,
     };
+  }
+
+  /**
+   * Excel import (ADM-01). One question per row: stem, 2-6 options, the number of
+   * the right option, optional explanation / year / difficulty / source. All rows
+   * are checked first; one bad row imports nothing and lists every error.
+   */
+  async importQuestionsExcel(buffer: Buffer, opts: { examId?: string; lessonId?: string; isPublished: boolean; dryRun: boolean }, actor: Actor) {
+    const rows = await readExcelRows(buffer, {
+      stem: ['سوال', 'سؤال', 'متن سوال', 'صورت سوال', 'question'],
+      option1: ['گزینه۱', 'گزینه 1', 'الف', 'a'],
+      option2: ['گزینه۲', 'گزینه 2', 'ب', 'b'],
+      option3: ['گزینه۳', 'گزینه 3', 'ج', 'c'],
+      option4: ['گزینه۴', 'گزینه 4', 'د', 'd'],
+      option5: ['گزینه۵', 'گزینه 5', 'e'],
+      option6: ['گزینه۶', 'گزینه 6', 'f'],
+      correct: ['پاسخ', 'گزینه صحیح', 'جواب', 'answer'],
+      explanation: ['پاسخ تشریحی', 'توضیح', 'explanation'],
+      year: ['سال'],
+      difficulty: ['سختی', 'درجه سختی'],
+      source: ['منبع', 'نوع'],
+    });
+    if (rows.length === 0) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'EXCEL_EMPTY', 'هیچ سؤالی در فایل نبود');
+    if (opts.examId) await this.db.select({ id: exams.id }).from(exams).where(eq(exams.id, opts.examId)).then((r) => { if (!r[0]) throw new ApiError(HttpStatus.NOT_FOUND, 'EXAM_NOT_FOUND', 'آزمون پیدا نشد'); });
+    if (opts.lessonId) await this.db.select({ id: lessons.id }).from(lessons).where(eq(lessons.id, opts.lessonId)).then((r) => { if (!r[0]) throw new ApiError(HttpStatus.NOT_FOUND, 'LESSON_NOT_FOUND', 'درس پیدا نشد'); });
+    const digits = (s?: string) => (s ? Number(toEnglishDigits(s).replace(/[^\d]/g, '')) : NaN);
+    const errors: RowError[] = [];
+    const items: QuestionInput[] = [];
+    for (const r of rows) {
+      const opts6 = [r.option1, r.option2, r.option3, r.option4, r.option5, r.option6];
+      const last = opts6.reduce((n, o, i) => (o ? i + 1 : n), 0);
+      const options = opts6.slice(0, last);
+      const correct = digits(r.correct);
+      const year = digits(r.year);
+      const difficulty = digits(r.difficulty);
+      if (!r.stem) errors.push({ row: r.__row, message: 'متن سؤال خالی است' });
+      else if (options.length < 2) errors.push({ row: r.__row, message: 'دست‌کم دو گزینه لازم است' });
+      else if (options.some((o) => !o)) errors.push({ row: r.__row, message: 'بین گزینه‌ها گزینه خالی هست' });
+      else if (!Number.isInteger(correct) || correct < 1 || correct > options.length) errors.push({ row: r.__row, message: 'شماره گزینه صحیح نامعتبر است' });
+      else if (r.year && (year < 1300 || year > 2100)) errors.push({ row: r.__row, message: 'سال نامعتبر است' });
+      else if (r.difficulty && (difficulty < 1 || difficulty > 5)) errors.push({ row: r.__row, message: 'سختی باید ۱ تا ۵ باشد' });
+      else {
+        items.push({
+          source: r.source && /کشوری|national/i.test(r.source) ? 'national' : opts.examId ? 'national' : 'authored',
+          examId: opts.examId ?? null,
+          positionInExam: null,
+          lessonId: opts.lessonId ?? null,
+          year: r.year ? year : null,
+          difficulty: r.difficulty ? difficulty : null,
+          stemHtml: cellHtml(r.stem),
+          explanationHtml: r.explanation ? cellHtml(r.explanation) : null,
+          isPublished: opts.isPublished,
+          options: options.map((o, i) => ({ bodyHtml: cellHtml(o!), isCorrect: i + 1 === correct })),
+        });
+      }
+    }
+    failIfErrors(errors);
+    if (opts.dryRun) return { imported: 0, valid: items.length, dryRun: true };
+    await this.db.transaction(async (tx) => {
+      let position = 0;
+      if (opts.examId) {
+        const [m] = await tx.select({ max: sql<number>`coalesce(max(${questions.positionInExam}), 0)::int` }).from(questions).where(eq(questions.examId, opts.examId));
+        position = m!.max;
+      }
+      for (const q of items) {
+        const [row] = await tx
+          .insert(questions)
+          .values({ ...this.clean(q), positionInExam: opts.examId ? ++position : null })
+          .returning({ id: questions.id });
+        await tx.insert(questionOptions).values(q.options.map((o, i) => ({ questionId: row!.id, position: i + 1, bodyHtml: o.bodyHtml, isCorrect: o.isCorrect })));
+      }
+      await this.audit.log({ ...this.who(actor), action: 'question.import_excel', entityType: 'question', after: { count: items.length, examId: opts.examId ?? null } }, tx);
+    });
+    return { imported: items.length, valid: items.length, dryRun: false };
   }
 
   async createQuestion(input: QuestionInput, actor: Actor) {
