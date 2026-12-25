@@ -66,7 +66,8 @@ const envSchema = z.object({
   /** Unpaid gateway payments are cancelled after this many minutes (releases discount uses). */
   PAYMENT_PENDING_TTL_MINUTES: z.coerce.number().int().positive().default(30),
   WALLET_TOPUP_MIN_RIAL: z.coerce.bigint().positive().default(100_000n),
-  WALLET_TOPUP_MAX_RIAL: z.coerce.bigint().positive().default(500_000_000n),
+  /** Default upper limit for one top-up; empty = no limit (DEC-070). Editable in the admin settings. */
+  WALLET_TOPUP_MAX_RIAL: z.coerce.bigint().positive().optional().or(z.literal('').transform(() => undefined)),
   /** Wallet gift for completing the profile (DEC-052). 0 = off until the owner sets the amount. */
   PROFILE_GIFT_RIAL: z.coerce.bigint().nonnegative().default(0n),
   /** HLS playback links (DEC-043) expire after this; the player asks for a new one. */
@@ -78,7 +79,7 @@ const envSchema = z.object({
    */
   HLS_LINK_SECRET: z.string().min(32).optional().or(z.literal('').transform(() => undefined)),
   /** Comma-separated output heights for HLS renditions. */
-  VIDEO_RENDITIONS: z.string().regex(/^\d{3,4}(,\d{3,4})*$/).default('720,360'),
+  VIDEO_RENDITIONS: z.string().regex(/^\d{3,4}(,\d{3,4})*$/).default('720'),
   /** A video counts as watched when this share of its length was actually played (DEC-042, open). */
   VIDEO_COMPLETE_RATIO: z.coerce.number().min(0.5).max(1).default(0.95),
   /** Retaken quizzes: which attempt counts for the certificate (Q-010, default best). */

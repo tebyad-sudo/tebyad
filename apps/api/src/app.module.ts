@@ -25,6 +25,8 @@ import { SupportModule } from './modules/support/support.module.js';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { LegacyModule } from './modules/legacy/legacy-media.controller.js';
+import { SettingsAdminModule } from './modules/settings/settings.controller.js';
+import { SettingsModule } from './modules/settings/settings.service.js';
 import { StorageModule } from './modules/storage/storage.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -38,6 +40,8 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     MonitoringModule,
     JobsModule,
     StorageModule,
+    SettingsModule,
+    SettingsAdminModule,
     ThrottlerModule.forRootAsync({
       inject: [ENV, PG_POOL],
       useFactory: (env: Env, pool: Pool) => ({

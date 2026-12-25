@@ -1,10 +1,10 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, isNull } from 'drizzle-orm';
-import { ENV, type Env } from '../../config/env.js';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { subscriptionPeriods, userRoles, users } from '../../db/schema/index.js';
+import { legacyUsers, subscriptionPeriods, userRoles, users } from '../../db/schema/index.js';
 import { LegacyApplier } from '../../legacy/applier.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { LedgerService } from '../wallet/ledger.service.js';
 import type { UpdateProfileDto } from './users.schemas.js';
 
@@ -14,13 +14,14 @@ export type UserRow = typeof users.$inferSelect;
 export class UsersService {
   constructor(
     @InjectDb() private readonly db: Db,
-    @Inject(ENV) private readonly env: Env,
     private readonly ledger: LedgerService,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
    * First successful OTP for a mobile creates the account:
-   * - a full-access trial period of TRIAL_DAYS (DEC-010)
+   * - a full-access trial period of `trialDays` from the admin settings (DEC-010);
+   *   none for people from the previous system (DEC-069)
    * - the previous system's record with the same mobile is linked and what it
    *   bought (remaining membership, decks, video courses) is applied (DEC-060,
    *   docs/engineering/legacy-import.md).
@@ -36,13 +37,17 @@ export class UsersService {
         const [row] = await tx.select().from(users).where(eq(users.mobile, mobile)).limit(1);
         return { user: row!, isNew: false };
       }
-      if (this.env.TRIAL_DAYS > 0) {
+      const settings = await this.settings.get();
+      const [legacy] = await tx.select({ id: legacyUsers.id }).from(legacyUsers).where(eq(legacyUsers.mobile, mobile)).limit(1);
+      // DEC-069: people from the previous system get the app tour, not a trial (unless the owner turns it on).
+      const trialDays = legacy && !settings.legacyUsersGetTrial ? 0 : settings.trialDays;
+      if (trialDays > 0) {
         const now = new Date();
         await tx.insert(subscriptionPeriods).values({
           userId: created.id,
           source: 'trial',
           startsAt: now,
-          endsAt: new Date(now.getTime() + this.env.TRIAL_DAYS * 24 * 60 * 60 * 1000),
+          endsAt: new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000),
         });
       }
       // Carry over what this mobile bought in the previous system (DEC-060).
@@ -100,8 +105,9 @@ export class UsersService {
       .where(eq(users.id, userId));
     // Profile-completion gift (DEC-052). Once per user: the ledger key makes it idempotent,
     // so clearing and re-completing the profile never pays twice. Amount is open (Q): 0 = off.
-    if (complete && !before.profileCompletedAt && this.env.PROFILE_GIFT_RIAL > 0n) {
-      const amount = this.env.PROFILE_GIFT_RIAL;
+    const gift = (await this.settings.get()).profileGiftRial;
+    if (complete && !before.profileCompletedAt && gift > 0n) {
+      const amount = gift;
       await this.db.transaction(async (tx) => {
         const expense = await this.ledger.systemAccountId('promotion_expense', tx);
         const wallet = await this.ledger.userWalletAccountId(userId, tx);

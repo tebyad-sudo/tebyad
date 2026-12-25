@@ -14,6 +14,7 @@ import {
   users,
   utmTouches,
 } from '../../db/schema/index.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { LedgerService, type Tx } from '../wallet/ledger.service.js';
 import { PaymentGateway } from './gateway.js';
 import type { CheckoutDto } from './payments.schemas.js';
@@ -53,6 +54,7 @@ export class PaymentsService {
     @Inject(ENV) private readonly env: Env,
     private readonly gateway: PaymentGateway,
     private readonly ledger: LedgerService,
+    private readonly settings: SettingsService,
   ) {}
 
   private callbackUrl(): string {
@@ -73,10 +75,11 @@ export class PaymentsService {
       const utmTouchId = await this.latestTouch(tx, userId, ctx.anonymousId);
       if (dto.purpose === 'wallet_topup') {
         const amount = BigInt(dto.amountRial);
-        if (amount < this.env.WALLET_TOPUP_MIN_RIAL || amount > this.env.WALLET_TOPUP_MAX_RIAL) {
+        const { walletTopupMinRial: min, walletTopupMaxRial: max } = await this.settings.get();
+        if (amount < min || (max !== null && amount > max)) {
           throw new ApiError(HttpStatus.BAD_REQUEST, 'TOPUP_AMOUNT_OUT_OF_RANGE', 'مبلغ شارژ خارج از محدوده مجاز است', {
-            minRial: this.env.WALLET_TOPUP_MIN_RIAL.toString(),
-            maxRial: this.env.WALLET_TOPUP_MAX_RIAL.toString(),
+            minRial: min.toString(),
+            maxRial: max?.toString() ?? null,
           });
         }
         const [p] = await tx

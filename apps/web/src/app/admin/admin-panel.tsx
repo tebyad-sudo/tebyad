@@ -9,6 +9,7 @@ import { FinanceAdmin } from "./finance-admin";
 import { SupportAdmin } from "./support-admin";
 import { MfaGate } from "./mfa-gate";
 import { SecurityAdmin } from "./security-admin";
+import { SettingsAdmin } from "./settings-admin";
 import { UsersAdmin } from "./users-admin";
 
 const SECTIONS = [
@@ -17,6 +18,7 @@ const SECTIONS = [
   { key: "support", label: "پشتیبانی", role: "support_agent" },
   { key: "users", label: "کاربران", role: ["support_agent", "finance_admin"] },
   { key: "security", label: "امنیت", role: "any" },
+  { key: "settings", label: "تنظیمات", role: "super_admin" },
 ] as const;
 
 const canSee = (roles: string[], need: string | readonly string[]) =>
@@ -61,6 +63,7 @@ export function AdminPanel() {
         {current === "support" && <SupportAdmin />}
         {current === "users" && <UsersAdmin isSuper={isSuper} />}
         {current === "security" && <SecurityAdmin isSuper={isSuper} />}
+        {current === "settings" && <SettingsAdmin />}
       </div>
     </MfaGate>
   );

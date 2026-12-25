@@ -10,3 +10,4 @@ export * from './engagement.js';
 export * from './legacy.js';
 export * from './ops.js';
 export * from './assistant.js';
+export * from './settings.js';
