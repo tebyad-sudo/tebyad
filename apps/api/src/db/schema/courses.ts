@@ -63,6 +63,8 @@ export const courseVideos = pgTable(
     /** Free sample episode: playable without subscription or enrollment (legacy «دمو»). */
     isFreePreview: boolean('is_free_preview').notNull().default(false),
     description: text('description'),
+    /** Public thumbnail URL (stored with the course's public files, content-hash name). */
+    posterPath: text('poster_path'),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

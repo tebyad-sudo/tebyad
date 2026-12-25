@@ -2,6 +2,9 @@
 |---|---|---|---|---|
 | account | `POST` | `/api/me/mobile/request` | ورود |  |
 | account | `POST` | `/api/me/mobile/confirm` | ورود |  |
+| account | `GET` | `/api/me/code` | ورود |  |
+| account | `GET` | `/api/admin/users/by-code/:code` | نقش: support_agent |  |
+| account | `POST` | `/api/admin/users/:id/mobile` | نقش: support_agent |  |
 | admin | `GET` | `/api/admin/mfa` | ورود |  |
 | admin | `POST` | `/api/admin/mfa/enroll` | ورود |  |
 | admin | `POST` | `/api/admin/mfa/confirm` | ورود |  |
@@ -65,11 +68,13 @@
 | clinical | `GET` | `/api/admin/clinical/articles/:id` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles` | نقش: content_admin |  |
 | clinical | `PUT` | `/api/admin/clinical/articles/:id` | نقش: content_admin |  |
+| clinical | `POST` | `/api/admin/clinical/articles/status` | نقش: content_admin | Publish or archive a selection, or all drafts of a category at once. |
 | clinical | `POST` | `/api/admin/clinical/articles/:id/status` | نقش: content_admin |  |
 | clinical | `GET` | `/api/admin/clinical/articles/:id/revisions` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles/:id/rollback` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles/import-docx` | نقش: content_admin | Word import (DEC-026). multipart/form-data: `file` (.docx), `categoryId`, optional `articleId` to create a new version of an existing articl |
 | clinical | `POST` | `/api/admin/clinical/articles/import-docx-bulk` | نقش: content_admin | Bulk Word import (DEC-084, ~3000 files): up to DOCX_BULK_MAX files per request, all into one category as drafts. A file whose title already  |
+| clinical | `POST` | `/api/admin/clinical/articles/import-excel` | نقش: content_admin | Short entries from Excel, one row each (medical dictionary). dryRun=true only checks. |
 | clinical | `GET` | `/api/me/bookmarks` | ورود |  |
 | clinical | `PUT` | `/api/me/bookmarks/:articleId` | ورود |  |
 | clinical | `DELETE` | `/api/me/bookmarks/:articleId` | ورود |  |
@@ -104,6 +109,11 @@
 | courses | `PUT` | `/api/admin/courses/:id` | نقش: content_admin |  |
 | courses | `POST` | `/api/admin/courses/:id/chapters` | نقش: content_admin |  |
 | courses | `POST` | `/api/admin/courses/videos` | نقش: content_admin | Large upload streamed to a temp file (never buffered in memory), then moved into storage. |
+| courses | `POST` | `/api/admin/courses/videos/:id/poster` | نقش: content_admin | Thumbnail of a video (jpg, png, webp, gif; up to 5 MB). |
+| courses | `PATCH` | `/api/admin/courses/chapters/:id` | نقش: content_admin |  |
+| courses | `DELETE` | `/api/admin/courses/chapters/:id` | نقش: content_admin |  |
+| courses | `PATCH` | `/api/admin/courses/videos/:id` | نقش: content_admin |  |
+| courses | `DELETE` | `/api/admin/courses/videos/:id` | نقش: content_admin |  |
 | courses | `POST` | `/api/admin/courses/videos/:id/transcode` | نقش: content_admin |  |
 | courses | `POST` | `/api/admin/courses/:id/quizzes` | نقش: content_admin |  |
 | courses | `POST` | `/api/admin/courses/:id/enrollments` | نقش: content_admin |  |
@@ -125,10 +135,13 @@
 | exams | `POST` | `/api/admin/exams` | نقش: content_admin |  |
 | exams | `PUT` | `/api/admin/exams/:id` | نقش: content_admin |  |
 | exams | `POST` | `/api/admin/questions/import-excel` | نقش: content_admin | ADM-01: questions from an .xlsx (columns in docs/engineering/exams.md). dryRun=true only checks. |
+| exams | `POST` | `/api/admin/questions/import-word` | نقش: content_admin | Questions from a Word file; problems are listed and left out. dryRun=true only checks. Always unpublished. |
+| exams | `POST` | `/api/admin/questions/status` | نقش: content_admin |  |
 | exams | `GET` | `/api/admin/questions` | نقش: content_admin |  |
 | exams | `GET` | `/api/admin/questions/:id` | نقش: content_admin |  |
 | exams | `POST` | `/api/admin/questions` | نقش: content_admin |  |
 | exams | `PUT` | `/api/admin/questions/:id` | نقش: content_admin |  |
+| exams | `DELETE` | `/api/admin/questions/:id` | نقش: content_admin |  |
 | exams | `POST` | `/api/admin/questions/:id/explanation/image` | نقش: content_admin |  |
 | exams | `POST` | `/api/admin/questions/:id/explanation/audio` | نقش: content_admin |  |
 | exams | `PUT` | `/api/admin/questions/:id/explanation/video` | نقش: content_admin |  |
@@ -202,4 +215,4 @@
 | users | `POST` | `/api/me/onboarding` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 201 routes -->
+<!-- 214 routes -->

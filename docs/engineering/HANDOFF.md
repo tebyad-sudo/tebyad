@@ -44,7 +44,7 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 | دوره، ویدیو، گواهی | `courses` | `app/courses`، `app/certificates` | `video-courses.md` | `courses` |
 | پشتیبانی و اعلان | `support`، `notifications` (`alertStaff`، `renewal-funnel.service.ts`) | `app/support` | `support-notifications.md` | `support`، `renewal` |
 | میز مطالعه، صندوق اعلان، گواهی‌ها، جستجوی بخش | `desk` (`section-search.ts`) | `app/desk`، `app/account/account-extras.tsx` | سند مرجع §7.2 | `analysis-gaps` |
-| تغییر شماره موبایل | `account/change-mobile.module.ts` | `app/account/account-extras.tsx` | `security.md` | `analysis-gaps` |
+| تغییر شماره موبایل، کد یکتا و بازیابی حساب | `account/change-mobile.module.ts`، `account/user-code.ts` | `app/account/account-extras.tsx` | `security.md` | `analysis-gaps` |
 | داشبورد شاخص‌ها | `kpi` (`kpi-extra.ts`: LTV، جدول‌ها، عملیات ادمین) | `app/admin/kpi-admin.tsx` | سند مرجع §8.2، `DEC-078` | `panel` |
 | ورود اکسل | `common/excel-rows.ts`، `exams/admin-exams.service.ts`، `flashcards/admin-flashcards.service.ts` | `app/admin/excel-import-admin.tsx` | `exams.md`، `flashcards.md` | `panel` |
 | ناوبری اصلی | — | `components/app-nav.tsx`، `components/site-header.tsx` | `DEC-077` | — |
@@ -96,10 +96,10 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 | مدل زبانی دستیار | AvalAI (`DEC-065`)؛ منتظر **کلید** | `.env`: `LLM_BASE_URL=https://api.avalai.ir/v1`، `LLM_API_KEY`، `LLM_MODEL` | هیچ کدی لازم نیست (سازگار با OpenAI) |
 | کلید VAPID پوش | فقط تولید روی سرور | `.env` | `npx web-push generate-vapid-keys` |
 | انتقال سامانه قبلی | ✅ کد آماده و آزموده (`TASK-013`)؛ منتظر **اجازه مالک برای اجرا روی سرور** و **فایل‌های رسانه سرور قبلی** | `src/legacy/*`، `pnpm --filter api legacy:import` و `legacy:media`؛ [`legacy-import.md`](legacy-import.md) | اجرای دو فرمان روی سرور پس از پشتیبان‌گیری؛ نام‌گذاری کانال‌های طب‌تیوب بی‌مشخصات و انتشار دوره‌ها در پنل؛ **خروجی هرگز وارد git نشود** |
-| ورود انبوه سؤال از Word | نمونه فایل (`Q-021`، `TASK-020`) | الگوی `clinical/word-import.ts` | تجزیه‌گر سؤال/گزینه/پاسخ |
+| محتوای نمونه مالک | ✅ همه قالب‌ها خوانده می‌شوند ([`REPORT-sample-content.md`](../reports/REPORT-sample-content.md))؛ منتظر **سرور** و اصلاح موردهای محتوایی | پنل ← محتوا | ورود همان پوشه‌ها از پنل روی سرور؛ **فایل‌ها هرگز وارد git نشوند** |
 | ذخیره‌ساز فایل S3 | مالک فضای ابری اصلی را می‌خرد (`DEC-086`، `operations.md` §۱۰) | `storage/storage.ts` | `extends StorageProvider`؛ بازطراحی سرو HLS پشت CDN (ADR-0012) |
 | مقادیر کسب‌وکار | ✅ قابل تغییر در پنل («تنظیمات»، فقط `super_admin`): آزمایشی، هدیه پروفایل (۰)، حد شارژ کیف پول (بدون سقف)، آزمون رایگان و پاسخ تشریحی اشتراکی، قیف تمدید (۵/۳/۲۰٪/۳/۵۰٪/۷ روز، فرجه ۳ ساعت)، پیامک تیکت به پشتیبان. سقف تلاش هر آزمونک هنگام ساخت (خالی = نامحدود) | `app_settings`، `quizzes.max_attempts`؛ در `.env`: `VIDEO_RENDITIONS` (۷۲۰)، `VIDEO_COMPLETE_RATIO`، `ASSISTANT_DAILY_LIMIT`، `OFFLINE_MAX_DAYS` | — |
-| محتوای بالینی واقعی | ۱۰۰۰ تا ۳۰۰۰ فایل Word (`DEC-084`) | پنل ← محتوا ← «ورود گروهی فایل‌های Word» | تصویرهای EMF/WMF پیش از ورود PNG شوند؛ پس از بازبینی، انتشار |
+| محتوای بالینی واقعی | ۱۰۰۰ تا ۳۰۰۰ فایل Word (`DEC-084`) | پنل ← محتوا ← «ورود یک پوشه کامل» (زیرپوشه = دسته) | تصویرهای EMF/WMF پیش از ورود PNG شوند؛ پس از بازبینی، انتشار |
 | نام ۱۴ کانال طب‌تیوب و رسانه سرور قبلی | فایل اکسل مالک (`DEC-086`) | `legacy-media.ts` | نام‌گذاری کانال‌ها و اجرای `legacy:media` روی سرور |
 | قیمت یک‌ماهه و شش‌ماهه | تأیید نهایی مالک (`DEC-083`) | پنل ← مالی ← پلن‌ها | تغییر قیمت در پنل |
 | هویت بصری | لوگو، آیکون PWA، قالب گواهی | `apps/web/src/app/manifest.ts`، `public/`، `courses/certificate-renderer.ts` | جایگزینی فایل‌ها |
@@ -112,9 +112,12 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 pnpm build:shared
 pnpm lint && pnpm typecheck && pnpm test
 sudo pg_ctlcluster 16 main start   # یا docker compose up -d db
-pnpm --filter api test:e2e          # حدود ۱۳۰ آزمون، ۱ تا ۲ دقیقه؛ ffmpeg لازم است
+pnpm --filter api test:e2e          # حدود ۱۴۰ آزمون، ۱ تا ۲ دقیقه؛ ffmpeg لازم است
 pnpm --filter web build
+node scripts/web-smoke.mjs          # تست مرورگری همه صفحه‌ها؛ پیش‌نیاز در test-matrix.md §۳
 ```
+
+کدام تست کدام بخش و کدام معیار پذیرش سند مرجع را پوشش می‌دهد: [`test-matrix.md`](test-matrix.md).
 
 CI (`.github/workflows/ci.yml`) همین‌ها را روی Postgres با pgvector اجرا می‌کند و یکسان بودن اسکیما و مهاجرت را بررسی می‌کند.
 

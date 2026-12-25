@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { toApiError, useApi } from "@/lib/use-api";
+import { QuestionHeader } from "./question-header";
 import { Button, Card, ErrorCard, ErrorText, Html, Loading, SecondaryButton } from "@/components/ui";
 
 interface Overview {
@@ -21,7 +22,10 @@ interface Question {
   questionId: string;
   stemHtml: string;
   year: number | null;
+  difficulty: number | null;
+  source: "national" | "authored";
   lesson: string | null;
+  topic: string | null;
   percentCorrect: number | null;
   options: { id: string; bodyHtml: string }[];
   selectedOptionId: string | null;
@@ -180,11 +184,7 @@ export function AttemptPlayer({ id }: { id: string }) {
         <Loading />
       ) : (
         <Card className="space-y-4">
-          <p className="text-xs text-muted">
-            {q.lesson ?? ""}
-            {q.year ? ` · ${formatNumber(q.year)}` : ""}
-            {q.percentCorrect !== null ? ` · ${formatNumber(q.percentCorrect)}٪ کاربران درست پاسخ داده‌اند` : ""}
-          </p>
+          <QuestionHeader q={q} total={overview.data?.items.length ?? null} />
           <Html html={q.stemHtml} />
           <ol className="space-y-2">
             {q.options.map((o, i) => {

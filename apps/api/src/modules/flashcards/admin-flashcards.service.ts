@@ -76,13 +76,13 @@ export class AdminFlashcardsService {
    * front text) are updated, others added; nothing is removed. A new deck starts
    * unpublished. Every row is checked first; one bad row imports nothing.
    */
-  async importExcel(buffer: Buffer, opts: { deckId?: string; title?: string; dryRun: boolean }, actor: Actor) {
+  async importExcel(buffer: Buffer, opts: { deckId?: string; title?: string; dryRun: boolean; skipInvalid?: boolean }, actor: Actor) {
     const rows = await readExcelRows(buffer, {
       front: ['رو', 'روی کارت', 'سوال', 'سؤال', 'front'],
       back: ['پشت', 'پشت کارت', 'پاسخ', 'جواب', 'back'],
       chapter: ['فصل', 'بخش', 'chapter'],
       id: ['شناسه', 'کد', 'guid'],
-    });
+    }, ['front', 'back', 'chapter']);
     if (rows.length === 0) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'EXCEL_EMPTY', 'هیچ کارتی در فایل نبود');
     if (!opts.deckId && !opts.title) throw new ApiError(HttpStatus.BAD_REQUEST, 'TITLE_REQUIRED', 'برای دک جدید عنوان لازم است');
     if (opts.deckId) await this.deck(opts.deckId);
@@ -103,8 +103,8 @@ export class AdminFlashcardsService {
       seen.set(guid, r.__row);
       cards.push({ ankiGuid: guid, frontHtml: cellHtml(r.front), backHtml: cellHtml(r.back), chapter: r.chapter ? sanitizePlain(r.chapter).slice(0, 200) : null });
     }
-    failIfErrors(errors);
-    if (opts.dryRun) return { imported: 0, valid: cards.length, dryRun: true, deck: null };
+    if (!opts.skipInvalid || cards.length === 0) failIfErrors(errors);
+    if (opts.dryRun) return { imported: 0, valid: cards.length, skipped: errors, dryRun: true, deck: null };
 
     const deckId = await this.db.transaction(async (tx) => {
       let id = opts.deckId;
@@ -134,7 +134,7 @@ export class AdminFlashcardsService {
       await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: 'flashcard_deck.import_excel', entityType: 'flashcard_deck', entityId: id, after: { cards: cards.length } }, tx);
       return id;
     });
-    return { imported: cards.length, valid: cards.length, dryRun: false, deck: await this.deck(deckId) };
+    return { imported: cards.length, valid: cards.length, skipped: errors, dryRun: false, deck: await this.deck(deckId) };
   }
 
   /**

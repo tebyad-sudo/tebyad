@@ -17,8 +17,9 @@ export interface RowError {
  * Reads the first sheet of an .xlsx. Header cells are matched against `columns`
  * (each key lists Persian and English names); unknown headers are ignored.
  * Returns one record per non-empty row with `__row` = the Excel row number.
+ * `positional`: column order used when the first row has no known header at all.
  */
-export async function readExcelRows<K extends string>(buffer: Buffer, columns: Record<K, string[]>): Promise<(Partial<Record<K, string>> & { __row: number })[]> {
+export async function readExcelRows<K extends string>(buffer: Buffer, columns: Record<K, string[]>, positional?: NoInfer<K>[]): Promise<(Partial<Record<K, string>> & { __row: number })[]> {
   if (!buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
     throw new ApiError(HttpStatus.BAD_REQUEST, 'INVALID_FILE', 'فقط فایل اکسل (xlsx) پذیرفته می‌شود');
   }
@@ -28,16 +29,22 @@ export async function readExcelRows<K extends string>(buffer: Buffer, columns: R
   } catch {
     throw new ApiError(HttpStatus.BAD_REQUEST, 'INVALID_FILE', 'فایل اکسل خوانده نشد');
   }
-  const [header, ...body] = data;
+  let [header, ...body] = data;
   if (!header) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'EXCEL_EMPTY', 'فایل اکسل خالی است');
   const norm = (s: unknown) => normalizePersian(String(s ?? '')).replace(/[\s_-]+/g, '').toLowerCase();
   const lookup = new Map<string, K>();
   for (const [key, names] of Object.entries(columns) as [K, string[]][]) for (const n of [key, ...names]) lookup.set(norm(n), key);
-  const keys = header.map((h) => lookup.get(norm(h)) ?? null);
+  let keys = header.map((h) => lookup.get(norm(h)) ?? null);
+  let firstRow = 2;
+  if (positional && keys.every((k) => k === null)) {
+    keys = positional;
+    body = data;
+    firstRow = 1;
+  }
   if (body.length > EXCEL_MAX_ROWS) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'EXCEL_TOO_MANY_ROWS', `حداکثر ${EXCEL_MAX_ROWS} ردیف در هر فایل`);
   const rows: (Partial<Record<K, string>> & { __row: number })[] = [];
   body.forEach((cells, i) => {
-    const r = { __row: i + 2 } as Partial<Record<K, string>> & { __row: number };
+    const r = { __row: i + firstRow } as Partial<Record<K, string>> & { __row: number };
     let any = false;
     keys.forEach((k, j) => {
       const v = cells[j];

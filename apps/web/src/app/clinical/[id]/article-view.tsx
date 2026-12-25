@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { isolateLatinLines } from "@tebyad/shared";
 import { api, ApiError } from "@/lib/api";
 import { Card, SecondaryButton } from "@/components/ui";
 import { ProtectedContent } from "@/components/protected-content";
@@ -78,7 +79,7 @@ export function ArticleView({ id }: { id: string }) {
           <Card key={i} className="prose-fa">
             <h2>{s.heading}</h2>
             {/* Section HTML is sanitized on the server when saved (sanitizeRichHtml). */}
-            <div dangerouslySetInnerHTML={{ __html: s.html }} />
+            <div dangerouslySetInnerHTML={{ __html: isolateLatinLines(s.html) }} />
           </Card>
         ))}
         {article.gallery.length > 0 && (

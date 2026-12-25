@@ -100,6 +100,7 @@ export class CoursesService {
               durationSeconds: courseVideos.durationSeconds,
               isFreePreview: courseVideos.isFreePreview,
               description: courseVideos.description,
+              posterUrl: courseVideos.posterPath,
               lastPositionSeconds: videoProgress.lastPositionSeconds,
               completedAt: videoProgress.completedAt,
             })

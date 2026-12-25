@@ -240,7 +240,9 @@ export class ExamsService implements OnModuleInit {
         explanationVideoUrl: questions.explanationVideoUrl,
         year: questions.year,
         difficulty: questions.difficulty,
+        source: questions.source,
         lessonTitle: lessons.title,
+        topic: questions.topic,
         answeredCount: questionStats.answeredCount,
         correctCount: questionStats.correctCount,
       })
@@ -268,7 +270,10 @@ export class ExamsService implements OnModuleInit {
       stemHtml: q!.stemHtml,
       year: q!.year,
       difficulty: q!.difficulty,
+      /** Question header (reference spec §5.4): national exam question or authored. */
+      source: q!.source,
       lesson: q!.lessonTitle,
+      topic: q!.topic,
       /** DEC-030: % of previous users who answered correctly, or null = not enough data. */
       percentCorrect: answered >= this.env.EXAM_STATS_MIN_ANSWERS ? Math.round(((q!.correctCount ?? 0) / answered) * 1000) / 10 : null,
       options: options.map((o) => ({ id: o.id, bodyHtml: o.bodyHtml })),

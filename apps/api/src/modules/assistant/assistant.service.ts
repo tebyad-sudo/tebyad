@@ -12,7 +12,8 @@ import { redactPersonalData } from './redact.js';
 
 export const LLM_CLIENT = Symbol('LLM_CLIENT');
 
-export const NO_ANSWER = 'در منابع طبیاد پاسخ روشنی برای این پرسش پیدا نشد. لطفاً پرسش را دقیق‌تر بنویسید یا در دستیار بالینی جستجو کنید.';
+/** Exact wording required by acceptance criterion CLIN-03 of the reference spec. */
+export const NO_ANSWER = 'اطلاعات کافی در منابع طبیاد یافت نشد';
 export const DISCLAIMER = 'این پاسخ فقط بر اساس محتوای طبیاد تهیه شده و جایگزین تشخیص و تصمیم پزشک نیست.';
 
 const SYSTEM_PROMPT = `تو دستیار بالینی طبیاد هستی و فقط به فارسی پاسخ می‌دهی.

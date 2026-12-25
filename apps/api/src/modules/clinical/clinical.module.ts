@@ -13,6 +13,6 @@ import { embeddingProviders, QUERY_EMBEDDER } from './embedding.js';
   imports: [UsersModule],
   controllers: [ClinicalController, AdminClinicalController, AdminClinicalMediaController, ClinicalMediaController, ClinicalInlineController, BookmarksController],
   providers: [ClinicalService, AdminClinicalService, ClinicalMediaService, ClinicalInlineImages, ArticleIndexer, BookmarksService, ...embeddingProviders],
-  exports: [ClinicalService, ArticleIndexer, QUERY_EMBEDDER],
+  exports: [ClinicalService, ClinicalInlineImages, ArticleIndexer, QUERY_EMBEDDER],
 })
 export class ClinicalModule {}

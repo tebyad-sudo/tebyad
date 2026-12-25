@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiError } from '../../common/errors.js';
 import type { Request } from 'express';
@@ -17,6 +17,8 @@ import {
   progressSchema,
   type QuestionInput,
   questionSchema,
+  type QuestionStatusInput,
+  questionStatusSchema,
   type StartAttemptDto,
   startAttemptSchema,
 } from './exams.schemas.js';
@@ -142,6 +144,20 @@ export class AdminExamsController {
     return this.svc.importQuestionsExcel(file.buffer, { examId: dto.examId, lessonId: dto.lessonId, isPublished: dto.isPublished === 'true', dryRun: dto.dryRun === 'true' }, this.actor(auth, req));
   }
 
+  /** Questions from a Word file; problems are listed and left out. dryRun=true only checks. Always unpublished. */
+  @Post('questions/import-word')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
+  importWord(@CurrentAuth() auth: AuthContext, @Req() req: Request, @UploadedFile() file: Express.Multer.File | undefined, @Body({ schema: excelImportSchema }) dto: z.infer<typeof excelImportSchema>) {
+    if (!file) throw new ApiError(HttpStatus.BAD_REQUEST, 'FILE_REQUIRED', 'فایل Word را انتخاب کنید');
+    return this.svc.importQuestionsWord(file.buffer, { examId: dto.examId, lessonId: dto.lessonId, dryRun: dto.dryRun === 'true' }, this.actor(auth, req));
+  }
+
+  @Post('questions/status')
+  @HttpCode(HttpStatus.OK)
+  setPublished(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Body({ schema: questionStatusSchema }) dto: QuestionStatusInput) {
+    return this.svc.setPublished(dto, this.actor(auth, req));
+  }
+
   @Get('questions')
   questions(@Query({ schema: listQuestionsSchema }) q: z.infer<typeof listQuestionsSchema>) {
     return this.svc.listQuestions(q);
@@ -165,5 +181,10 @@ export class AdminExamsController {
     @Body({ schema: questionSchema }) dto: QuestionInput,
   ) {
     return this.svc.updateQuestion(id, dto, this.actor(auth, req));
+  }
+
+  @Delete('questions/:id')
+  deleteQuestion(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Param('id', { schema: z.uuid() }) id: string) {
+    return this.svc.deleteQuestion(id, this.actor(auth, req));
   }
 }

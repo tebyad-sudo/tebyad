@@ -23,6 +23,17 @@ export type CourseInput = z.infer<typeof courseSchema>;
 
 export const chapterSchema = z.object({ title: z.string().trim().min(1).max(200), sortOrder: z.number().int().min(0).default(0) });
 
+export const chapterPatchSchema = z.object({ title: z.string().trim().min(1).max(200).optional(), sortOrder: z.number().int().min(0).optional() });
+export type ChapterPatch = z.infer<typeof chapterPatchSchema>;
+
+export const videoPatchSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  sortOrder: z.number().int().min(0).optional(),
+  isFreePreview: z.boolean().optional(),
+  chapterId: z.uuid().optional(),
+});
+export type VideoPatch = z.infer<typeof videoPatchSchema>;
+
 export const videoMetaSchema = z.object({
   chapterId: z.uuid(),
   title: z.string().trim().min(1).max(200),
