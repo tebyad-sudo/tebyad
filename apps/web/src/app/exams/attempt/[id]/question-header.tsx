@@ -11,12 +11,23 @@ interface HeaderQuestion {
   percentCorrect: number | null;
 }
 
+/** Difficulty from the share of earlier users who answered correctly (reference spec §5.4). */
+export function difficultyFromPercent(p: number): number {
+  if (p >= 80) return 1;
+  if (p >= 60) return 2;
+  if (p >= 40) return 3;
+  if (p >= 20) return 4;
+  return 5;
+}
+
 /** Question header (reference spec §5.4): number, source, topic, difficulty, share of correct answers. */
 export function QuestionHeader({ q, total }: { q: HeaderQuestion; total: number | null }) {
+  // The panel's own difficulty wins; otherwise it follows how earlier users did.
+  const level = q.difficulty ?? (q.percentCorrect !== null ? difficultyFromPercent(q.percentCorrect) : null);
   const chips = [
     q.source === "national" ? `کشوری${q.year ? ` ${formatNumber(q.year)}` : ""}` : "تألیفی",
     q.lesson,
-    q.difficulty ? `سختی: ${DIFFICULTY[q.difficulty]}` : null,
+    level ? `سختی: ${DIFFICULTY[level]}` : null,
   ].filter((c): c is string => Boolean(c));
   return (
     <div className="space-y-1">

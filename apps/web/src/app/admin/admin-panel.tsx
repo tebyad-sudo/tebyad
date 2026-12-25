@@ -10,6 +10,7 @@ import { FinanceAdmin } from "./finance-admin";
 import { KpiAdmin } from "./kpi-admin";
 import { LoyaltyAdmin, ManualEntriesAdmin } from "./marketing-admin";
 import { SupportAdmin } from "./support-admin";
+import { UserRecoveryAdmin } from "./user-recovery-admin";
 import { MfaGate } from "./mfa-gate";
 import { SecurityAdmin } from "./security-admin";
 import { RenewalSettingsAdmin, SettingsAdmin } from "./settings-admin";
@@ -74,7 +75,12 @@ export function AdminPanel() {
           </div>
         )}
         {current === "finance" && <FinanceAdmin />}
-        {current === "support" && <SupportAdmin />}
+        {current === "support" && (
+          <div className="space-y-4">
+            <UserRecoveryAdmin />
+            <SupportAdmin />
+          </div>
+        )}
         {current === "users" && <UsersAdmin isSuper={isSuper} />}
         {current === "security" && <SecurityAdmin isSuper={isSuper} />}
         {current === "settings" && (

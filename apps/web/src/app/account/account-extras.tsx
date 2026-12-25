@@ -257,9 +257,25 @@ function Share() {
 }
 
 /** Profile menu of the reference spec §7.2, below the profile form. */
+/** «کد یکتا» (reference spec §5.1): fixed for the account; support recovers the account with it. */
+function UniqueCode() {
+  const c = useApi<{ code: string }>("/me/code");
+  if (!c.data) return null;
+  return (
+    <Card className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted">کد یکتای حساب:</span>
+      <span dir="ltr" className="font-bold tabular-nums">
+        {c.data.code}
+      </span>
+      <span className="text-xs text-muted">اگر شماره قبلی را از دست دادید، با این کد از پشتیبانی بخواهید حساب را به شماره جدید منتقل کند.</span>
+    </Card>
+  );
+}
+
 export function AccountExtras({ onMobileChanged }: { onMobileChanged: () => void }) {
   return (
     <div className="space-y-2">
+      <UniqueCode />
       <Section title="تاریخچه پرداخت‌ها">
         <Payments />
       </Section>

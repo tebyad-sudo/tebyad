@@ -11,6 +11,7 @@ import { requestOtpSchema, verifyOtpSchema } from '../auth/auth.schemas.js';
 import { type AuthContext, CurrentAuth } from '../auth/auth.guard.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { OtpService } from '../auth/otp.service.js';
+import { UserCodeController, UserCodeService } from './user-code.js';
 
 /**
  * Change of mobile number (reference spec §5.1): a code goes to the NEW number and the
@@ -72,5 +73,5 @@ export class ChangeMobileController {
   }
 }
 
-@Module({ imports: [AuthModule], controllers: [ChangeMobileController], providers: [ChangeMobileService] })
+@Module({ imports: [AuthModule], controllers: [ChangeMobileController, UserCodeController], providers: [ChangeMobileService, UserCodeService] })
 export class ChangeMobileModule {}
