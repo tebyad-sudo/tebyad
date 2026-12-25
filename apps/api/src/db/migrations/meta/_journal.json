@@ -85,6 +85,13 @@
       "when": 1798208489169,
       "tag": "0011_clinical_media",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798208786970,
+      "tag": "0012_exam_media_renewal",
+      "breakpoints": true
     }
   ]
 }

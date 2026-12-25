@@ -8,6 +8,7 @@ import { Button, Card, ErrorText, Input, Select, Textarea } from "@/components/u
 import { upload } from "./upload";
 import { CalculatorsAdmin } from "./calculators-admin";
 import { ClinicalMediaAdmin, SearchGaps } from "./clinical-media-admin";
+import { ExplanationMediaAdmin } from "./explanation-media-admin";
 
 function flatten(nodes: CategoryNode[], depth = 0): { id: string; label: string }[] {
   return nodes.flatMap((n) => [{ id: n.id, label: `${"— ".repeat(depth)}${n.title}` }, ...flatten(n.children, depth + 1)]);
@@ -20,6 +21,7 @@ export function ContentAdmin() {
       <ClinicalMediaAdmin />
       <SearchGaps />
       <QuestionForm />
+      <ExplanationMediaAdmin />
       <AnkiImport />
       <CourseForm />
       <CalculatorsAdmin />

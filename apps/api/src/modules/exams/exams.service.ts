@@ -11,10 +11,14 @@ import {
   exams,
   lessons,
   questionOptions,
+  questionOptionStats,
   questions,
   questionStats,
 } from '../../db/schema/index.js';
 import { JobsService, QUEUES } from '../jobs/jobs.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { UsersService } from '../users/users.service.js';
+import { explanationMediaUrls } from './question-media-urls.js';
 import type { AnswerDto, StartAttemptDto } from './exams.schemas.js';
 
 type Attempt = typeof examAttempts.$inferSelect;
@@ -35,7 +39,34 @@ export class ExamsService implements OnModuleInit {
     @InjectDb() private readonly db: Db,
     @Inject(ENV) private readonly env: Env,
     private readonly jobs: JobsService,
+    private readonly settings: SettingsService,
+    private readonly users: UsersService,
   ) {}
+
+  /**
+   * EXAM-01 (reference §5.4): taking the exam, the right option and how users
+   * answered are free; the explanation (text, picture, audio, video) needs an
+   * active subscription unless the owner turns that off in the panel.
+   */
+  async explanationAllowed(userId: string): Promise<boolean> {
+    if (!(await this.settings.get()).examExplanationRequiresSubscription) return true;
+    return (await this.users.currentAccess(userId)).active;
+  }
+
+  private async explanation(userId: string, q: { id: string; explanationHtml: string | null; explanationImageKey: string | null; explanationAudioKey: string | null; explanationVideoUrl: string | null }) {
+    const has = Boolean(q.explanationHtml || q.explanationImageKey || q.explanationAudioKey || q.explanationVideoUrl);
+    if (!has) return { explanationHtml: null, explanationMedia: null, explanationLocked: false };
+    if (!(await this.explanationAllowed(userId))) return { explanationHtml: null, explanationMedia: null, explanationLocked: true };
+    return { explanationHtml: q.explanationHtml, explanationMedia: explanationMediaUrls(q), explanationLocked: false };
+  }
+
+  /** % of users who picked each option, or null below the minimum sample. */
+  private async optionPercents(questionId: string): Promise<{ optionId: string; percent: number }[] | null> {
+    const rows = await this.db.select({ optionId: questionOptionStats.optionId, picked: questionOptionStats.pickedCount }).from(questionOptionStats).where(eq(questionOptionStats.questionId, questionId));
+    const total = rows.reduce((n, r) => n + r.picked, 0);
+    if (total < this.env.EXAM_STATS_MIN_ANSWERS) return null;
+    return rows.map((r) => ({ optionId: r.optionId, percent: Math.round((r.picked / total) * 1000) / 10 }));
+  }
 
   onModuleInit() {
     this.jobs.handle(QUEUES.questionStatsRefresh, () => this.refreshQuestionStats(), '*/15 * * * *');
@@ -193,6 +224,9 @@ export class ExamsService implements OnModuleInit {
         id: questions.id,
         stemHtml: questions.stemHtml,
         explanationHtml: questions.explanationHtml,
+        explanationImageKey: questions.explanationImageKey,
+        explanationAudioKey: questions.explanationAudioKey,
+        explanationVideoUrl: questions.explanationVideoUrl,
         year: questions.year,
         difficulty: questions.difficulty,
         lessonTitle: lessons.title,
@@ -231,7 +265,8 @@ export class ExamsService implements OnModuleInit {
       revealed: showAnswer,
       correctOptionId: showAnswer ? (options.find((o) => o.isCorrect)?.id ?? null) : null,
       isCorrect: showAnswer ? (ans?.isCorrect ?? null) : null,
-      explanationHtml: showAnswer ? q!.explanationHtml : null,
+      optionPercents: showAnswer ? await this.optionPercents(q!.id) : null,
+      ...(showAnswer ? await this.explanation(userId, q!) : { explanationHtml: null, explanationMedia: null, explanationLocked: false }),
     };
   }
 
@@ -271,13 +306,17 @@ export class ExamsService implements OnModuleInit {
     await this.db.update(examAttempts).set({ lastActivityAt: new Date() }).where(eq(examAttempts.id, attemptId));
 
     if (!revealedAt) return { saved: true, revealed: false as const };
-    const [q] = await this.db.select({ explanationHtml: questions.explanationHtml }).from(questions).where(eq(questions.id, dto.questionId));
+    const [q] = await this.db
+      .select({ id: questions.id, explanationHtml: questions.explanationHtml, explanationImageKey: questions.explanationImageKey, explanationAudioKey: questions.explanationAudioKey, explanationVideoUrl: questions.explanationVideoUrl })
+      .from(questions)
+      .where(eq(questions.id, dto.questionId));
     return {
       saved: true,
       revealed: true as const,
       isCorrect,
       correctOptionId: options.find((o) => o.isCorrect)?.id ?? null,
-      explanationHtml: q?.explanationHtml ?? null,
+      optionPercents: await this.optionPercents(dto.questionId),
+      ...(await this.explanation(userId, q!)),
     };
   }
 
@@ -323,5 +362,14 @@ export class ExamsService implements OnModuleInit {
       GROUP BY question_id
       ON CONFLICT (question_id) DO UPDATE
         SET answered_count = EXCLUDED.answered_count, correct_count = EXCLUDED.correct_count, refreshed_at = now()`);
+    // Every option gets a row (0 when never picked), so percentages always add up per question.
+    await this.db.execute(sql`
+      INSERT INTO question_option_stats (option_id, question_id, picked_count)
+      SELECT o.id, o.question_id, count(a.selected_option_id)::int
+      FROM question_options o
+      LEFT JOIN attempt_answers a ON a.selected_option_id = o.id
+      WHERE o.question_id IN (SELECT DISTINCT question_id FROM attempt_answers WHERE selected_option_id IS NOT NULL)
+      GROUP BY o.id, o.question_id
+      ON CONFLICT (option_id) DO UPDATE SET picked_count = EXCLUDED.picked_count`);
   }
 }

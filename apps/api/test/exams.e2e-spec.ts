@@ -1,5 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
+import { readFile } from 'node:fs/promises';
+import { sql } from 'drizzle-orm';
 import request from 'supertest';
+import { DB, type Db } from '../src/db/database.module.js';
+import { SettingsService } from '../src/modules/settings/settings.service.js';
+import { TINY_PNG } from './anki-fixture.js';
 import { ExamsService } from '../src/modules/exams/exams.service.js';
 import { bearer, createTestApp, fakeMobile, login, loginAsAdmin } from './helpers.js';
 
@@ -182,4 +187,76 @@ describe('exams (e2e)', () => {
     const q = await http().get(`/api/admin/questions/${questionIds[0]}`).set(bearer(admin)).expect(200);
     expect(q.body.id).toBe(questionIds[0]);
   });
+
+  it('EXAM-01: answer and option percentages are free; explanation, picture, audio and video need a subscription', async () => {
+    const qid = questionIds[2]!;
+    const png = (await http().post(`/api/admin/questions/${qid}/explanation/image`).set(bearer(admin)).attach('file', Buffer.from(TINY_PNG), 'e.png').expect(201)).body;
+    const mp3 = await readFile(new URL('../src/db/seed-assets/silence-2s.mp3', import.meta.url));
+    await http().post(`/api/admin/questions/${qid}/explanation/audio`).set(bearer(admin)).attach('file', mp3, 'e.mp3').expect(201);
+    await http().put(`/api/admin/questions/${qid}/explanation/video`).set(bearer(admin)).send({ url: 'http://x.example/v' }).expect(400);
+    const media = (await http().put(`/api/admin/questions/${qid}/explanation/video`).set(bearer(admin)).send({ url: 'https://video.example/v.mp4' }).expect(200)).body;
+    expect(media).toMatchObject({ imageUrl: png.imageUrl, audioUrl: expect.stringMatching(/^\/api\/media\/questions\//), videoUrl: `/api/media/questions/${qid}/video` });
+
+    const db = app.get<Db>(DB);
+    const lapsedLogin = await login(app, fakeMobile());
+    const lapsed = lapsedLogin.body.token as string;
+    await db.execute(sql`UPDATE subscription_periods SET starts_at = now() - interval '2 day', ends_at = now() - interval '1 day' WHERE user_id = ${lapsedLogin.body.user.id}`);
+    const active = (await login(app, fakeMobile())).body.token as string;
+
+    const answer = async (token: string) => {
+      const start = await http().post('/api/exam-attempts').set(bearer(token)).send({ kind: 'exam', examId }).expect(201);
+      const q = (await http().get(`/api/exam-attempts/${start.body.id}/questions/2`).set(bearer(token)).expect(200)).body;
+      const r = await http().post(`/api/exam-attempts/${start.body.id}/answers`).set(bearer(token)).send({ questionId: q.questionId, optionId: q.options[1].id, reveal: true }).expect(200);
+      return r.body;
+    };
+    const free = await answer(lapsed);
+    expect(free).toMatchObject({ revealed: true, isCorrect: false, explanationHtml: null, explanationMedia: null, explanationLocked: true });
+    expect(free.correctOptionId).toBeTruthy();
+    await http().get(png.imageUrl).set(bearer(lapsed)).expect(402);
+    await http().get(`/api/media/questions/${qid}/video`).set(bearer(lapsed)).expect(402);
+
+    const paid = await answer(active);
+    expect(paid).toMatchObject({ explanationLocked: false, explanationHtml: '<p>توضیح 3</p>' });
+    expect(paid.explanationMedia.imageUrl).toBe(png.imageUrl);
+    await http().get(png.imageUrl).set(bearer(active)).expect(200).expect('content-type', 'image/png');
+    expect((await http().get(`/api/media/questions/${qid}/video`).set(bearer(active)).expect(302)).headers.location).toBe('https://video.example/v.mp4');
+    await http().get(png.imageUrl).expect(401);
+
+    // the owner can open explanations to everyone from the panel
+    const settings = app.get(SettingsService);
+    await settings.update({ examExplanationRequiresSubscription: false }, { userId: (await loginAsAdmin(app, ['super_admin'])).userId, ip: null });
+    try {
+      expect((await answer(lapsed)).explanationLocked).toBe(false);
+    } finally {
+      await db.execute(sql`DELETE FROM app_settings WHERE key = 'examExplanationRequiresSubscription'`);
+      settings.invalidate();
+    }
+
+    await http().delete(`/api/admin/questions/${qid}/explanation/image`).set(bearer(admin)).expect(200);
+    await http().get(png.imageUrl).set(bearer(active)).expect(404);
+  });
+
+  it('percent of users per option after the stats refresh (null below the minimum sample)', async () => {
+    const qid = questionIds[2]!;
+    await app.get(ExamsService).refreshQuestionStats();
+    const db = app.get<Db>(DB);
+    const opts = await db.execute<{ id: string; position: number }>(sql`SELECT id, position FROM question_options WHERE question_id = ${qid} ORDER BY position`);
+    const counts = [15, 5, 0, 0];
+    for (const [i, o] of opts.rows.entries()) {
+      await db.execute(sql`INSERT INTO question_option_stats (option_id, question_id, picked_count) VALUES (${o.id}, ${qid}, ${counts[i]}) ON CONFLICT (option_id) DO UPDATE SET picked_count = EXCLUDED.picked_count`);
+    }
+    const user = (await login(app, fakeMobile())).body.token as string;
+    const start = await http().post('/api/exam-attempts').set(bearer(user)).send({ kind: 'exam', examId }).expect(201);
+    const before = (await http().get(`/api/exam-attempts/${start.body.id}/questions/2`).set(bearer(user)).expect(200)).body;
+    expect(before.optionPercents).toBeNull(); // hidden until the user reveals the answer
+    const r = (await http().post(`/api/exam-attempts/${start.body.id}/answers`).set(bearer(user)).send({ questionId: qid, optionId: before.options[0].id, reveal: true }).expect(200)).body;
+    const byId = new Map(r.optionPercents.map((p: { optionId: string; percent: number }) => [p.optionId, p.percent]));
+    expect(opts.rows.map((o) => byId.get(o.id))).toEqual([75, 25, 0, 0]);
+
+    await db.execute(sql`UPDATE question_option_stats SET picked_count = 1 WHERE question_id = ${qid}`);
+    const start2 = await http().post('/api/exam-attempts').set(bearer(user)).send({ kind: 'exam', examId }).expect(201);
+    const r2 = (await http().post(`/api/exam-attempts/${start2.body.id}/answers`).set(bearer(user)).send({ questionId: qid, optionId: before.options[0].id, reveal: true }).expect(200)).body;
+    expect(r2.optionPercents).toBeNull();
+  });
 });
+

@@ -28,7 +28,12 @@ interface Question {
   revealed: boolean;
   correctOptionId: string | null;
   isCorrect: boolean | null;
+  /** Share of users per option, shown with the answer; null = not enough data. */
+  optionPercents: { optionId: string; percent: number }[] | null;
   explanationHtml: string | null;
+  explanationMedia: { imageUrl: string | null; audioUrl: string | null; videoUrl: string | null } | null;
+  /** EXAM-01: explanation exists but is for subscribers. */
+  explanationLocked: boolean;
 }
 interface Report {
   total: number;
@@ -194,7 +199,12 @@ export function AttemptPlayer({ id }: { id: string }) {
                     }`}
                   >
                     <span className="text-muted">{formatNumber(i + 1)})</span>
-                    <Html html={o.bodyHtml} />
+                    <Html html={o.bodyHtml} className="flex-1" />
+                    {q.revealed && q.optionPercents && (
+                      <span className="shrink-0 text-xs text-muted" title="درصد کاربرانی که این گزینه را زده‌اند">
+                        {formatNumber(q.optionPercents.find((p) => p.optionId === o.id)?.percent ?? 0)}٪
+                      </span>
+                    )}
                   </button>
                 </li>
               );
@@ -206,10 +216,25 @@ export function AttemptPlayer({ id }: { id: string }) {
               <SecondaryButton disabled={!choice} onClick={() => void answer(false)}>فقط ثبت</SecondaryButton>
             </div>
           )}
-          {q.revealed && q.explanationHtml && (
-            <div className="rounded-xl bg-background p-3">
-              <p className="mb-1 text-sm font-bold">پاسخ تشریحی</p>
-              <Html html={q.explanationHtml} />
+          {q.revealed && (q.explanationHtml || q.explanationMedia) && (
+            <div className="space-y-3 rounded-xl bg-background p-3">
+              <p className="text-sm font-bold">پاسخ تشریحی</p>
+              {q.explanationHtml && <Html html={q.explanationHtml} />}
+              {q.explanationMedia?.imageUrl && (
+                // Access-checked API image; next/image adds nothing here.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={q.explanationMedia.imageUrl} alt="تصویر پاسخ تشریحی" className="max-h-80 rounded-lg" />
+              )}
+              {q.explanationMedia?.audioUrl && <audio controls preload="none" src={q.explanationMedia.audioUrl} className="w-full" controlsList="nodownload" aria-label="توضیح صوتی" />}
+              {q.explanationMedia?.videoUrl && <video controls preload="none" src={q.explanationMedia.videoUrl} className="w-full rounded-lg" controlsList="nodownload" />}
+            </div>
+          )}
+          {q.revealed && q.explanationLocked && (
+            <div className="space-y-2 rounded-xl border border-brand/40 bg-brand/5 p-3 text-center">
+              <p className="text-sm">🔒 پاسخ تشریحی (متن، تصویر، صوت و ویدیو) برای مشترکان است.</p>
+              <Link href="/plans" className="inline-block rounded-xl bg-brand px-4 py-2 text-sm text-brand-contrast">
+                خرید اشتراک برای مشاهده پاسخ تشریحی
+              </Link>
             </div>
           )}
         </Card>

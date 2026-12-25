@@ -60,6 +60,10 @@ export const questions = pgTable(
     difficulty: smallint('difficulty'),
     stemHtml: text('stem_html').notNull(),
     explanationHtml: text('explanation_html'),
+    /** Explanation parts besides text (reference §5.4): picture and audio are stored files, video an https link. */
+    explanationImageKey: text('explanation_image_key'),
+    explanationAudioKey: text('explanation_audio_key'),
+    explanationVideoUrl: text('explanation_video_url'),
     isPublished: boolean('is_published').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -68,6 +72,7 @@ export const questions = pgTable(
     index('questions_exam_idx').on(t.examId, t.positionInExam),
     index('questions_lesson_idx').on(t.lessonId),
     check('question_difficulty_range', sql`${t.difficulty} IS NULL OR ${t.difficulty} BETWEEN 1 AND 5`),
+    check('question_explanation_video_https', sql`${t.explanationVideoUrl} IS NULL OR ${t.explanationVideoUrl} LIKE 'https://%'`),
   ],
 );
 
@@ -101,6 +106,21 @@ export const questionStats = pgTable('question_stats', {
   correctCount: integer('correct_count').notNull().default(0),
   refreshedAt: timestamp('refreshed_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** How many users picked each option (EXAM-01: shown after «ثبت و مشاهده پاسخ»). Refreshed with question_stats. */
+export const questionOptionStats = pgTable(
+  'question_option_stats',
+  {
+    optionId: uuid('option_id')
+      .primaryKey()
+      .references(() => questionOptions.id, { onDelete: 'cascade' }),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questions.id, { onDelete: 'cascade' }),
+    pickedCount: integer('picked_count').notNull().default(0),
+  },
+  (t) => [index('question_option_stats_q_idx').on(t.questionId)],
+);
 
 export const attemptKind = pgEnum('attempt_kind', ['exam', 'custom']);
 

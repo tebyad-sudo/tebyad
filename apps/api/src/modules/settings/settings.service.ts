@@ -17,15 +17,44 @@ export interface AppSettings {
   walletTopupMinRial: bigint;
   /** null = no upper limit. */
   walletTopupMaxRial: bigint | null;
+  /** EXAM-01: everyone may take exams and see the right option (freemium hook). */
+  examsFreeToTake: boolean;
+  /** EXAM-01: explanation (text, picture, audio, video) only for active subscribers. */
+  examExplanationRequiresSubscription: boolean;
+  /** PAY-02 renewal funnel (owner: as in the reference spec). 0 turns a step off. */
+  renewalReminderDays: number;
+  renewalDiscountDaysBefore: number;
+  renewalDiscountPercent: number;
+  winbackDaysAfter: number;
+  winbackDiscountPercent: number;
+  /** Days an automatic renewal code stays valid. */
+  renewalCodeValidDays: number;
+  /** PAY-02: a subscription that ends while the user is in the app stays open this long. */
+  expiryGraceHours: number;
 }
+
+/** Number settings: key, min, max. */
+const NUMBER_SETTINGS = {
+  trialDays: [0, 365],
+  renewalReminderDays: [0, 60],
+  renewalDiscountDaysBefore: [0, 60],
+  renewalDiscountPercent: [0, 100],
+  winbackDaysAfter: [0, 365],
+  winbackDiscountPercent: [0, 100],
+  renewalCodeValidDays: [1, 90],
+  expiryGraceHours: [0, 48],
+} as const;
+type NumberKey = keyof typeof NUMBER_SETTINGS;
 
 const rialString = z.string().regex(/^\d{1,15}$/, 'مبلغ نامعتبر است');
 
 /** Partial update from the admin panel; every key optional. */
 export const settingsUpdateSchema = z
   .object({
-    trialDays: z.number().int().min(0).max(365),
+    ...(Object.fromEntries(Object.entries(NUMBER_SETTINGS).map(([k, [min, max]]) => [k, z.number().int().min(min).max(max)])) as Record<NumberKey, z.ZodNumber>),
     legacyUsersGetTrial: z.boolean(),
+    examExplanationRequiresSubscription: z.boolean(),
+    examsFreeToTake: z.boolean(),
     profileGiftRial: rialString,
     walletTopupMinRial: rialString,
     walletTopupMaxRial: rialString.nullable(),
@@ -58,6 +87,15 @@ export class SettingsService {
       profileGiftRial: this.env.PROFILE_GIFT_RIAL,
       walletTopupMinRial: this.env.WALLET_TOPUP_MIN_RIAL,
       walletTopupMaxRial: this.env.WALLET_TOPUP_MAX_RIAL ?? null,
+      examExplanationRequiresSubscription: true,
+      examsFreeToTake: true,
+      renewalReminderDays: 5,
+      renewalDiscountDaysBefore: 3,
+      renewalDiscountPercent: 20,
+      winbackDaysAfter: 3,
+      winbackDiscountPercent: 50,
+      renewalCodeValidDays: 7,
+      expiryGraceHours: 3,
     };
   }
 
@@ -67,9 +105,13 @@ export class SettingsService {
     const stored = Object.fromEntries(rows.map((r) => [r.key, r.value]));
     const d = this.defaults();
     const big = (k: string, fallback: bigint) => (typeof stored[k] === 'string' ? BigInt(stored[k] as string) : fallback);
+    const num = (k: NumberKey) => (typeof stored[k] === 'number' ? (stored[k] as number) : d[k]);
+    const bool = (k: 'legacyUsersGetTrial' | 'examExplanationRequiresSubscription' | 'examsFreeToTake') => (typeof stored[k] === 'boolean' ? (stored[k] as boolean) : d[k]);
     const value: AppSettings = {
-      trialDays: typeof stored.trialDays === 'number' ? stored.trialDays : d.trialDays,
-      legacyUsersGetTrial: typeof stored.legacyUsersGetTrial === 'boolean' ? stored.legacyUsersGetTrial : d.legacyUsersGetTrial,
+      ...(Object.fromEntries(Object.keys(NUMBER_SETTINGS).map((k) => [k, num(k as NumberKey)])) as Record<NumberKey, number>),
+      legacyUsersGetTrial: bool('legacyUsersGetTrial'),
+      examExplanationRequiresSubscription: bool('examExplanationRequiresSubscription'),
+      examsFreeToTake: bool('examsFreeToTake'),
       profileGiftRial: big('profileGiftRial', d.profileGiftRial),
       walletTopupMinRial: big('walletTopupMinRial', d.walletTopupMinRial),
       walletTopupMaxRial: 'walletTopupMaxRial' in stored ? (stored.walletTopupMaxRial === null ? null : BigInt(stored.walletTopupMaxRial as string)) : d.walletTopupMaxRial,

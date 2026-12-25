@@ -18,6 +18,7 @@ import {
   type StartAttemptDto,
   startAttemptSchema,
 } from './exams.schemas.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { ExamsService } from './exams.service.js';
 
 @Controller()
@@ -25,6 +26,7 @@ export class ExamsController {
   constructor(
     private readonly exams: ExamsService,
     private readonly access: AccessService,
+    private readonly settings: SettingsService,
   ) {}
 
   @Get('exams')
@@ -39,7 +41,8 @@ export class ExamsController {
 
   @Post('exam-attempts')
   async start(@CurrentAuth() auth: AuthContext, @Body({ schema: startAttemptSchema }) dto: StartAttemptDto) {
-    await this.access.requireActive(auth.userId);
+    // EXAM-01: taking an exam is free unless the owner changes it; the explanation stays for subscribers.
+    if (!(await this.settings.get()).examsFreeToTake) await this.access.requireActive(auth.userId);
     return this.exams.start(auth.userId, dto);
   }
 
