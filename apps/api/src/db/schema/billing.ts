@@ -69,6 +69,11 @@ export const subscriptionPeriods = pgTable(
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     paymentId: uuid('payment_id').references(() => payments.id),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /**
+     * The user was in the app in the last 30 minutes of this period; only then the expiry
+     * grace applies (DEC-076). Kept here because sessions.last_seen_at is overwritten later.
+     */
+    inUseAtEnd: boolean('in_use_at_end').notNull().default(false),
     note: text('note'),
     createdAt: createdAt(),
   },

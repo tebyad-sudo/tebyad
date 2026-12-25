@@ -1,0 +1,1 @@
+ALTER TABLE "subscription_periods" ADD COLUMN "in_use_at_end" boolean DEFAULT false NOT NULL;
