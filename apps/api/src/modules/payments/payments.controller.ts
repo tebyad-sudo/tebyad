@@ -121,6 +121,11 @@ export class AdminBillingController {
     return this.svc.setPrice(id, dto.priceRial, this.actor(auth, req));
   }
 
+  @Get('renewal-funnel')
+  renewalFunnel(@Query({ schema: z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }) }) q: { days: number }) {
+    return this.svc.renewalFunnelStats(q.days);
+  }
+
   @Get('discount-codes')
   discounts() {
     return this.svc.listDiscounts();

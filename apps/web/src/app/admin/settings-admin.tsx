@@ -77,3 +77,82 @@ export function SettingsAdmin() {
     </Card>
   );
 }
+
+interface FunnelSettings {
+  renewalReminderDays: number;
+  renewalDiscountDaysBefore: number;
+  renewalDiscountPercent: number;
+  winbackDaysAfter: number;
+  winbackDiscountPercent: number;
+  renewalCodeValidDays: number;
+  expiryGraceHours: number;
+  examsFreeToTake: boolean;
+  examExplanationRequiresSubscription: boolean;
+}
+
+const FUNNEL_FIELDS: { key: keyof FunnelSettings; label: string }[] = [
+  { key: "renewalReminderDays", label: "یادآوری پایان اشتراک (چند روز قبل، ۰ = خاموش)" },
+  { key: "renewalDiscountDaysBefore", label: "کد تخفیف تمدید (چند روز قبل از پایان)" },
+  { key: "renewalDiscountPercent", label: "درصد تخفیف تمدید (۰ = خاموش)" },
+  { key: "winbackDaysAfter", label: "کد بازگشت (چند روز بعد از پایان)" },
+  { key: "winbackDiscountPercent", label: "درصد تخفیف بازگشت (۰ = خاموش)" },
+  { key: "renewalCodeValidDays", label: "اعتبار کدهای خودکار (روز)" },
+  { key: "expiryGraceHours", label: "فرجه بعد از پایان برای کاربر داخل اپ (ساعت، ۰ = خاموش)" },
+];
+
+/** Renewal funnel (PAY-02) and exam paywall (EXAM-01) switches, with the funnel's results. */
+export function RenewalSettingsAdmin() {
+  const s = useApi<Settings & FunnelSettings>("/admin/settings");
+  const stats = useApi<{ days: number; renewal: { issued: number; redeemed: number }; winback: { issued: number; redeemed: number } }>("/admin/renewal-funnel?days=30");
+  const [form, setForm] = useState<Partial<Record<keyof FunnelSettings, string | boolean>>>({});
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  if (!s.data) return <Loading />;
+  const val = (k: keyof FunnelSettings) => form[k] ?? (typeof s.data![k] === "boolean" ? s.data![k] : String(s.data![k]));
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    const body: Record<string, number | boolean> = {};
+    for (const [k, v] of Object.entries(form)) body[k] = typeof v === "boolean" ? v : Number(toEnglishDigits(v || "0"));
+    try {
+      await api("/admin/settings", { method: "PUT", body: JSON.stringify(body) });
+      setMsg("ذخیره شد");
+      setForm({});
+      s.reload();
+    } catch (err) {
+      setError(toApiError(err).message);
+    }
+  };
+
+  return (
+    <Card className="space-y-4">
+      <h2 className="font-bold">تمدید اشتراک و آزمون رایگان</h2>
+      <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
+        {FUNNEL_FIELDS.map((f) => (
+          <Input key={f.key} label={f.label} inputMode="numeric" value={val(f.key) as string} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+        ))}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={val("examsFreeToTake") as boolean} onChange={(e) => setForm({ ...form, examsFreeToTake: e.target.checked })} />
+          شرکت در آزمون برای همه رایگان باشد
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={val("examExplanationRequiresSubscription") as boolean} onChange={(e) => setForm({ ...form, examExplanationRequiresSubscription: e.target.checked })} />
+          پاسخ تشریحی فقط برای مشترکان
+        </label>
+        <div className="flex items-end">
+          <Button type="submit">ذخیره</Button>
+        </div>
+      </form>
+      {msg && <p className="text-sm text-success">{msg}</p>}
+      {error && <ErrorText>{error}</ErrorText>}
+      {stats.data && (
+        <p className="text-sm text-muted">
+          ۳۰ روز اخیر: کد تمدید {stats.data.renewal.issued.toLocaleString("fa-IR")} صادر، {stats.data.renewal.redeemed.toLocaleString("fa-IR")} استفاده؛ کد بازگشت{" "}
+          {stats.data.winback.issued.toLocaleString("fa-IR")} صادر، {stats.data.winback.redeemed.toLocaleString("fa-IR")} استفاده.
+        </p>
+      )}
+    </Card>
+  );
+}

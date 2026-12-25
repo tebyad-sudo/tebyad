@@ -39,7 +39,7 @@ export interface Profile {
   university: string | null;
   profileCompleted: boolean;
   onboardingCompleted: boolean;
-  access: { active: boolean; source: string | null; endsAt: string | null };
+  access: { active: boolean; source: string | null; endsAt: string | null; grace?: boolean };
   roles: string[];
 }
 

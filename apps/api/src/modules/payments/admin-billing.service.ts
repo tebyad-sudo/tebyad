@@ -94,8 +94,22 @@ export class AdminBillingService {
                           WHERE r.discount_code_id = "discount_codes"."id" AND p.status = 'paid')`,
       })
       .from(discountCodes)
+      .where(eq(discountCodes.origin, 'admin'))
       .orderBy(desc(discountCodes.createdAt));
     return rows.map((r) => ({ ...r.code, amountOffRial: str(r.code.amountOffRial), used: r.used }));
+  }
+
+  /** Renewal funnel results (PAY-02): personal codes issued and redeemed, last `days` days. Counts only. */
+  async renewalFunnelStats(days: number) {
+    const rows = await this.db.execute<{ origin: string; issued: number; redeemed: number }>(sql`
+      SELECT d.origin, count(*)::int AS issued,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ${discountRedemptions} r JOIN ${payments} p ON p.id = r.payment_id
+                                       WHERE r.discount_code_id = d.id AND p.status = 'paid'))::int AS redeemed
+      FROM ${discountCodes} d
+      WHERE d.origin IN ('renewal', 'winback') AND d.created_at > now() - make_interval(days => ${days})
+      GROUP BY d.origin`);
+    const of = (o: string) => rows.rows.find((r) => r.origin === o) ?? { issued: 0, redeemed: 0 };
+    return { days, renewal: { issued: of('renewal').issued, redeemed: of('renewal').redeemed }, winback: { issued: of('winback').issued, redeemed: of('winback').redeemed } };
   }
 
   private discountValues(input: DiscountInput) {

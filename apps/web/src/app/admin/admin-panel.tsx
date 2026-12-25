@@ -10,7 +10,7 @@ import { FinanceAdmin } from "./finance-admin";
 import { SupportAdmin } from "./support-admin";
 import { MfaGate } from "./mfa-gate";
 import { SecurityAdmin } from "./security-admin";
-import { SettingsAdmin } from "./settings-admin";
+import { RenewalSettingsAdmin, SettingsAdmin } from "./settings-admin";
 import { UsersAdmin } from "./users-admin";
 
 const SECTIONS = [
@@ -66,7 +66,12 @@ export function AdminPanel() {
         {current === "support" && <SupportAdmin />}
         {current === "users" && <UsersAdmin isSuper={isSuper} />}
         {current === "security" && <SecurityAdmin isSuper={isSuper} />}
-        {current === "settings" && <SettingsAdmin />}
+        {current === "settings" && (
+          <div className="space-y-5">
+            <SettingsAdmin />
+            <RenewalSettingsAdmin />
+          </div>
+        )}
       </div>
     </MfaGate>
   );

@@ -105,6 +105,11 @@ export function AccountView() {
           <p className="text-sm">
             اشتراک فعال ({accessSourceLabel[me.access.source ?? ""] ?? me.access.source}) تا{" "}
             {formatDateTime(me.access.endsAt!)}
+            {me.access.grace && (
+              <span className="block text-danger">
+                اشتراک شما تمام شده و این چند ساعت فرصت تمدید است. <Link href="/plans" className="text-brand">تمدید اشتراک</Link>
+              </span>
+            )}
           </p>
         ) : (
           <p className="text-sm">

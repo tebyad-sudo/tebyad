@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { type AuthContext, CurrentAuth } from '../auth/auth.guard.js';
 import { ENV, type Env } from '../../config/env.js';
 import { Public } from '../auth/auth.guard.js';
+import { RenewalFunnelService } from './renewal-funnel.service.js';
 import { NoopPushSender, NotificationsService, PushSender, VapidPushSender } from './notifications.service.js';
 
 const pushSchema = z.object({
@@ -56,6 +57,7 @@ export class NotificationsController {
   controllers: [NotificationsController, PushConfigController],
   providers: [
     NotificationsService,
+    RenewalFunnelService,
     {
       provide: PushSender,
       inject: [ENV],
@@ -65,6 +67,6 @@ export class NotificationsController {
           : new NoopPushSender(),
     },
   ],
-  exports: [NotificationsService],
+  exports: [NotificationsService, RenewalFunnelService],
 })
 export class NotificationsModule {}

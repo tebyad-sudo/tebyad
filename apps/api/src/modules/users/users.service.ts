@@ -81,6 +81,13 @@ export class UsersService {
    * Access now, with the end of the continuous run of periods (a paid period
    * bought during the trial starts when the trial ends, so access is unbroken).
    */
+  /**
+   * Access right now. PAY-02: when the last period ended less than
+   * `expiryGraceHours` ago while the user was in the app (a session seen in the
+   * 30 minutes before the end), access stays open until end + grace, flagged
+   * `grace: true` so the app can tell the user. Nothing is written: the grace
+   * follows from the period and the session, so it cannot be granted twice.
+   */
   async currentAccess(userId: string) {
     const now = new Date();
     const periods = await this.db
@@ -90,10 +97,26 @@ export class UsersService {
       .orderBy(asc(subscriptionPeriods.startsAt))
       .limit(200);
     const current = periods.filter((p) => p.startsAt <= now).sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime())[0];
-    if (!current) return { active: false as const, source: null, endsAt: null };
+    if (!current) return this.graceAccess(userId, now);
     let endsAt = current.endsAt;
     for (const p of periods) if (p.startsAt <= endsAt && p.endsAt > endsAt) endsAt = p.endsAt;
-    return { active: true as const, source: current.source, endsAt };
+    return { active: true as const, source: current.source, endsAt, grace: false };
+  }
+
+  private async graceAccess(userId: string, now: Date) {
+    const none = { active: false as const, source: null, endsAt: null, grace: false };
+    const hours = (await this.settings.get()).expiryGraceHours;
+    if (hours <= 0) return none;
+    const graceMs = hours * 3_600_000;
+    const rows = await this.db.execute<{ source: (typeof subscriptionPeriods.$inferSelect)['source']; ends_at: Date }>(sql`
+      SELECT p.source, p.ends_at FROM subscription_periods p
+      WHERE p.user_id = ${userId} AND p.revoked_at IS NULL
+        AND p.ends_at <= ${now} AND p.ends_at > ${new Date(now.getTime() - graceMs)}
+        AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = p.user_id AND s.last_seen_at >= p.ends_at - interval '30 minutes')
+      ORDER BY p.ends_at DESC LIMIT 1`);
+    const last = rows.rows[0];
+    if (!last) return none;
+    return { active: true as const, source: last.source, endsAt: new Date(new Date(last.ends_at).getTime() + graceMs), grace: true };
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {

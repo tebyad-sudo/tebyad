@@ -337,6 +337,7 @@ export class PaymentsService {
     if (!id) throw invalid();
     const [d] = await tx.select().from(discountCodes).where(eq(discountCodes.id, id));
     const now = new Date();
+    if (d!.userId && d!.userId !== userId) throw invalid();
     if (!d!.isActive || (d!.validFrom && d!.validFrom > now) || (d!.validTo && d!.validTo <= now)) throw invalid();
     const fits =
       d!.scope === 'all' ||

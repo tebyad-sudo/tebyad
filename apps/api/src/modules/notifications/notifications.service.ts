@@ -5,6 +5,7 @@ import { InjectDb, type Db } from '../../db/database.module.js';
 import { notifications, pushSubscriptions, users } from '../../db/schema/index.js';
 import { SmsSender } from '../auth/sms.js';
 import { JobsService, QUEUES } from '../jobs/jobs.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 type Channel = 'sms' | 'web_push' | 'in_app';
 
@@ -16,6 +17,10 @@ export const TEMPLATES = {
   ticket_reply: (p: Record<string, unknown>) => ({ title: 'پاسخ پشتیبانی', text: `طبیاد: به تیکت «${String(p['subject']).slice(0, 40)}» پاسخ داده شد.`, url: `/support/${String(p['ticketId'])}` }),
   subscription_expiring: (p: Record<string, unknown>) => ({ title: 'پایان اشتراک', text: `طبیاد: اشتراک شما ${String(p['days'])} روز دیگر تمام می‌شود.`, url: '/plans' }),
   payment_paid: (_p: Record<string, unknown>) => ({ title: 'پرداخت موفق', text: 'طبیاد: پرداخت شما با موفقیت انجام شد.', url: '/account' }),
+  renewal_offer: (p: Record<string, unknown>) => ({ title: 'تخفیف تمدید', text: `طبیاد: ${String(p['percent'])}٪ تخفیف تمدید اشتراک با کد ${String(p['code'])} تا ${String(p['days'])} روز.`, url: '/plans' }),
+  winback_offer: (p: Record<string, unknown>) => ({ title: 'بازگشت به طبیاد', text: `طبیاد: دلمان برایتان تنگ شده! ${String(p['percent'])}٪ تخفیف اشتراک با کد ${String(p['code'])} تا ${String(p['days'])} روز.`, url: '/plans' }),
+  support_new_ticket: (p: Record<string, unknown>) => ({ title: 'تیکت جدید', text: `طبیاد: تیکت جدید «${String(p['subject']).slice(0, 40)}» ثبت شد.`, url: `/admin/support` }),
+  payment_activation_failed: (p: Record<string, unknown>) => ({ title: 'خطای فعال‌سازی', text: `طبیاد: پرداخت ${String(p['paymentId']).slice(0, 8)} موفق بود ولی فعال‌سازی انجام نشد.`, url: `/admin/payments` }),
 } as const;
 export type TemplateName = keyof typeof TEMPLATES;
 
@@ -68,6 +73,7 @@ export class NotificationsService implements OnModuleInit {
     private readonly jobs: JobsService,
     private readonly sms: SmsSender,
     private readonly push: PushSender,
+    private readonly settings: SettingsService,
   ) {}
 
   onModuleInit() {
@@ -145,13 +151,15 @@ export class NotificationsService implements OnModuleInit {
   }
 
   /**
-   * Daily: users whose access ends in 3 days and who have no later period get one
-   * reminder (not repeated within 5 days). Trials included.
+   * Daily (PAY-02): users whose access ends within `renewalReminderDays` and who
+   * have no later period get one reminder (not repeated in that window). Trials included.
    */
   async remindExpiring(): Promise<number> {
-    const due = await this.db.execute<{ user_id: string }>(sql`
-      SELECT p.user_id FROM subscription_periods p
-      WHERE p.revoked_at IS NULL AND p.ends_at BETWEEN now() + interval '2 days' AND now() + interval '3 days'
+    const days = (await this.settings.get()).renewalReminderDays;
+    if (days <= 0) return 0;
+    const due = await this.db.execute<{ user_id: string; ends_at: Date }>(sql`
+      SELECT p.user_id, max(p.ends_at) AS ends_at FROM subscription_periods p
+      WHERE p.revoked_at IS NULL AND p.ends_at > now() AND p.ends_at <= now() + make_interval(days => ${days})
         AND NOT EXISTS (SELECT 1 FROM subscription_periods q WHERE q.user_id = p.user_id AND q.revoked_at IS NULL AND q.ends_at > p.ends_at)
       GROUP BY p.user_id`);
     const ids = due.rows.map((r) => r.user_id);
@@ -159,12 +167,13 @@ export class NotificationsService implements OnModuleInit {
     const recent = await this.db
       .select({ userId: notifications.userId })
       .from(notifications)
-      .where(and(inArray(notifications.userId, ids), eq(notifications.template, 'subscription_expiring'), gt(notifications.createdAt, new Date(Date.now() - 5 * 86_400_000))));
+      .where(and(inArray(notifications.userId, ids), eq(notifications.template, 'subscription_expiring'), gt(notifications.createdAt, new Date(Date.now() - (days + 1) * 86_400_000))));
     const skip = new Set(recent.map((r) => r.userId));
     let sent = 0;
-    for (const id of ids) {
-      if (skip.has(id)) continue;
-      await this.notify(id, 'subscription_expiring', { days: 3 });
+    for (const r of due.rows) {
+      if (skip.has(r.user_id)) continue;
+      const left = Math.max(1, Math.ceil((new Date(r.ends_at).getTime() - Date.now()) / 86_400_000));
+      await this.notify(r.user_id, 'subscription_expiring', { days: left }, ['in_app', 'sms', 'web_push']);
       sent++;
     }
     this.log.log(`expiry reminders queued: ${sent}`);
