@@ -9,6 +9,15 @@ import { QUERY_EMBEDDER, type QueryEmbedder, rrf, toVectorLiteral } from './embe
 
 export { buildSearchColumns, htmlToText, type ArticleSection } from './search-text.js';
 
+/** Public URL of an article's explanation audio/video, or null. Files go through the access check. */
+export function articleMedia(articleId: string, type: string | null, key: string | null, url: string | null) {
+  if (!type || (!key && !url)) return null;
+  return {
+    type: type as 'audio' | 'video',
+    url: key ? `/api/media/clinical/${articleId}/${key.slice(key.lastIndexOf('/') + 1)}` : `/api/media/clinical/${articleId}/link`,
+  };
+}
+
 export interface CategoryNode {
   id: string;
   title: string;
@@ -112,9 +121,13 @@ export class ClinicalService {
     return roots;
   }
 
+  /** Opens a published article and counts the view (one statement, no read-then-write race). */
   async getPublishedArticle(id: string) {
     const [a] = await this.db
-      .select({
+      .update(clinicalArticles)
+      .set({ viewCount: sql`${clinicalArticles.viewCount} + 1` })
+      .where(and(eq(clinicalArticles.id, id), eq(clinicalArticles.status, 'published')))
+      .returning({
         id: clinicalArticles.id,
         categoryId: clinicalArticles.categoryId,
         title: clinicalArticles.title,
@@ -122,12 +135,37 @@ export class ClinicalService {
         sections: clinicalArticles.sections,
         version: clinicalArticles.version,
         updatedAt: clinicalArticles.updatedAt,
-      })
-      .from(clinicalArticles)
-      .where(and(eq(clinicalArticles.id, id), eq(clinicalArticles.status, 'published')))
-      .limit(1);
+        coverPath: clinicalArticles.coverPath,
+        gallery: clinicalArticles.gallery,
+        mediaType: clinicalArticles.mediaType,
+        mediaKey: clinicalArticles.mediaKey,
+        mediaUrl: clinicalArticles.mediaUrl,
+      });
     if (!a) throw new ApiError(HttpStatus.NOT_FOUND, 'ARTICLE_NOT_FOUND', 'مطلب پیدا نشد');
-    return a;
+    const { mediaKey, mediaUrl, ...rest } = a;
+    return { ...rest, media: articleMedia(a.id, a.mediaType, mediaKey, mediaUrl) };
+  }
+
+  /**
+   * Published articles of a category and its subcategories, most viewed first
+   * (e.g. all orders of one specialty). Titles are public like the tree; opening
+   * an article needs a subscription.
+   */
+  async categoryArticles(categoryId: string, page: number, pageSize: number) {
+    const [cat] = await this.db.select({ id: clinicalCategories.id }).from(clinicalCategories).where(eq(clinicalCategories.id, categoryId));
+    if (!cat) throw new ApiError(HttpStatus.NOT_FOUND, 'CATEGORY_NOT_FOUND', 'دسته پیدا نشد');
+    const rows = await this.db.execute<{ id: string; title: string; summary: string | null; category_id: string; cover_path: string | null; total: number }>(sql`
+      SELECT a.id, a.title, a.summary, a.category_id, a.cover_path, count(*) OVER ()::int AS total
+      FROM clinical_articles a
+      WHERE a.status = 'published' ${this.categoryFilter(categoryId)}
+      ORDER BY a.view_count DESC, a.title ASC
+      LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
+    return {
+      items: rows.rows.map((r) => ({ id: r.id, title: r.title, summary: r.summary, categoryId: r.category_id, coverPath: r.cover_path })),
+      total: rows.rows[0]?.total ?? 0,
+      page,
+      pageSize,
+    };
   }
 
   /**
@@ -197,12 +235,14 @@ export class ClinicalService {
       rank: number;
     }>(sql`
       SELECT a.id, a.title, a.summary, a.category_id,
-             (ts_rank_cd(a.search_tsv, query) + similarity(a.search_title, ${q}))::float8 AS rank
+             -- A title containing the whole query ranks first (reference §5.2).
+             (ts_rank_cd(a.search_tsv, query) + similarity(a.search_title, ${q})
+               + CASE WHEN a.search_title LIKE ${'%' + q + '%'} THEN 1 ELSE 0 END)::float8 AS rank
       FROM clinical_articles a, to_tsquery('simple', ${tsQuery}) AS query
       WHERE a.status = 'published'
         AND (a.search_tsv @@ query OR a.search_title % ${q} OR a.search_title LIKE ${'%' + q + '%'})
         ${categoryFilter}
-      ORDER BY rank DESC, a.title ASC
+      ORDER BY rank DESC, a.view_count DESC, a.title ASC
       LIMIT ${Math.max(opts.limit, 30)}
     `);
 

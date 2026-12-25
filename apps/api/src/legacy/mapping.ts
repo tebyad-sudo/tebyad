@@ -194,7 +194,7 @@ export const ORDER_CATEGORIES: Record<string, { group: 'orders' | 'drugs' | 'app
 export const ORDER_GROUPS = {
   orders: { slug: 'orders', title: 'اوردرها و نسخه‌ها', sortOrder: 1 },
   drugs: { slug: 'drugs', title: 'اطلاعات دارویی', sortOrder: 2 },
-  approach: { slug: 'approach', title: 'اپروچ‌ها', sortOrder: 3 },
+  approach: { slug: 'approach', title: 'اپروچ و گایدلاین', sortOrder: 5 },
 } as const;
 
 /** Typos in the export: Arabic kasra before the code, lower case, "Den" for "Dent". */

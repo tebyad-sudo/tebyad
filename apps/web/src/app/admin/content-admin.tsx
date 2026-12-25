@@ -7,6 +7,7 @@ import { toApiError, useApi } from "@/lib/use-api";
 import { Button, Card, ErrorText, Input, Select, Textarea } from "@/components/ui";
 import { upload } from "./upload";
 import { CalculatorsAdmin } from "./calculators-admin";
+import { ClinicalMediaAdmin, SearchGaps } from "./clinical-media-admin";
 
 function flatten(nodes: CategoryNode[], depth = 0): { id: string; label: string }[] {
   return nodes.flatMap((n) => [{ id: n.id, label: `${"— ".repeat(depth)}${n.title}` }, ...flatten(n.children, depth + 1)]);
@@ -16,6 +17,8 @@ export function ContentAdmin() {
   return (
     <div className="space-y-4">
       <WordImport />
+      <ClinicalMediaAdmin />
+      <SearchGaps />
       <QuestionForm />
       <AnkiImport />
       <CourseForm />

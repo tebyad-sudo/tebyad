@@ -27,6 +27,21 @@ export class AdminClinicalService {
     private readonly jobs: JobsService,
   ) {}
 
+  /**
+   * «خلأ محتوایی»: most frequent searches that found nothing (CLIN-01), so the
+   * content team knows what to write next. Queries are stored normalized.
+   */
+  async searchGaps(days: number, limit: number) {
+    const rows = await this.db.execute<{ query: string; count: number; users: number; last_at: Date }>(sql`
+      SELECT query_normalized AS query, count(*)::int AS count, count(DISTINCT user_id)::int AS users, max(created_at) AS last_at
+      FROM search_logs
+      WHERE result_count = 0 AND created_at > now() - make_interval(days => ${days})
+      GROUP BY query_normalized
+      ORDER BY count(*) DESC, max(created_at) DESC
+      LIMIT ${limit}`);
+    return rows.rows.map((r) => ({ query: r.query, count: r.count, users: r.users, lastAt: r.last_at }));
+  }
+
   // ---------------- categories ----------------
 
   async createCategory(input: CategoryInput, actor: Actor) {

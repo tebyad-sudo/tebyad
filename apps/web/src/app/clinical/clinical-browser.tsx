@@ -118,16 +118,120 @@ export function ClinicalBrowser() {
         </Card>
       )}
 
-      <Card>
-        <h2 className="mb-3 font-bold">دسته‌بندی‌ها</h2>
-        <ul className="space-y-1">
-          {flat.map(({ node, depth }) => (
-            <li key={node.id} style={{ paddingInlineStart: `${depth * 1.25}rem` }} className="text-sm">
-              {node.title}
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <CategoryBrowser
+        roots={categories}
+        selected={categoryId}
+        onSelect={(id) => {
+          setCategoryId(id);
+          setItems(null);
+        }}
+      />
     </div>
+  );
+}
+
+interface ArticleRow { id: string; title: string; summary: string | null }
+
+function findPath(nodes: CategoryNode[], id: string, path: CategoryNode[] = []): CategoryNode[] | null {
+  for (const n of nodes) {
+    if (n.id === id) return [...path, n];
+    const p = findPath(n.children, id, [...path, n]);
+    if (p) return p;
+  }
+  return null;
+}
+
+/**
+ * Main sections as tiles (reference §5.2: orders and prescriptions, drugs, …),
+ * then subcategories (e.g. order specialties) and the articles of the chosen
+ * branch, most viewed first. Calculators are their own module.
+ */
+function CategoryBrowser({ roots, selected, onSelect }: { roots: CategoryNode[]; selected: string; onSelect: (id: string) => void }) {
+  const [list, setList] = useState<{ categoryId: string; items: ArticleRow[]; total: number; page: number } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const path = selected ? (findPath(roots, selected) ?? []) : [];
+  const current = path.at(-1);
+
+  useEffect(() => {
+    if (!selected) return;
+    let off = false;
+    api<{ items: ArticleRow[]; total: number; page: number }>(`/clinical/categories/${selected}/articles?page=1`).then(
+      (r) => !off && setList({ categoryId: selected, ...r }),
+      () => !off && setLoadError("فهرست مطالب بارگذاری نشد"),
+    );
+    return () => {
+      off = true;
+    };
+  }, [selected]);
+
+  const more = async () => {
+    if (!list) return;
+    const r = await api<{ items: ArticleRow[]; total: number; page: number }>(`/clinical/categories/${list.categoryId}/articles?page=${list.page + 1}`);
+    setList({ ...list, items: [...list.items, ...r.items], page: r.page });
+  };
+
+  if (!current) {
+    return (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {roots.map((c) => (
+          <button key={c.id} onClick={() => onSelect(c.id)} className="rounded-2xl border border-border bg-surface p-4 text-start font-bold hover:border-brand">
+            {c.title}
+          </button>
+        ))}
+        <Link href="/calculators" className="rounded-2xl border border-border bg-surface p-4 font-bold hover:border-brand">
+          ماشین‌حساب‌های پزشکی
+        </Link>
+      </div>
+    );
+  }
+
+  const shown = list && list.categoryId === selected ? list : null;
+  return (
+    <Card className="space-y-3">
+      <nav aria-label="مسیر دسته" className="flex flex-wrap items-center gap-1 text-sm">
+        <button onClick={() => onSelect("")} className="text-brand">همه بخش‌ها</button>
+        {path.map((p) => (
+          <span key={p.id} className="flex items-center gap-1">
+            <span className="text-muted">/</span>
+            <button onClick={() => onSelect(p.id)} className={p.id === selected ? "font-bold" : "text-brand"}>
+              {p.title}
+            </button>
+          </span>
+        ))}
+      </nav>
+      {current.children.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {current.children.map((c) => (
+            <button key={c.id} onClick={() => onSelect(c.id)} className="rounded-full border border-border px-3 py-1 text-sm hover:border-brand">
+              {c.title}
+            </button>
+          ))}
+        </div>
+      )}
+      <ErrorText>{loadError}</ErrorText>
+      {!shown ? (
+        <p className="text-sm text-muted">در حال بارگذاری…</p>
+      ) : shown.items.length === 0 ? (
+        <p className="text-sm text-muted">هنوز مطلبی در این بخش نیست.</p>
+      ) : (
+        <>
+          <ul className="divide-y divide-border">
+            {shown.items.map((it) => (
+              <li key={it.id} className="py-2.5">
+                <Link href={`/clinical/${it.id}`} className="font-medium text-brand">
+                  {it.title}
+                </Link>
+                {it.summary && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{it.summary}</p>}
+              </li>
+            ))}
+          </ul>
+          {shown.items.length < shown.total && (
+            <button onClick={() => void more()} className="w-full rounded-xl border border-border py-2 text-sm">
+              بیشتر ({shown.total - shown.items.length})
+            </button>
+          )}
+        </>
+      )}
+    </Card>
   );
 }

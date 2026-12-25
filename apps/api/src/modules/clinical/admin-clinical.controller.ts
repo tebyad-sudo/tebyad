@@ -35,6 +35,11 @@ import {
 } from './admin-clinical.schemas.js';
 import { parseWordArticle } from './word-import.js';
 
+const searchGapsQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(30),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 @Controller('admin/clinical')
@@ -44,6 +49,11 @@ export class AdminClinicalController {
 
   private actor(auth: AuthContext, req: Request) {
     return { userId: auth.userId, ip: clientIp(req) };
+  }
+
+  @Get('search-gaps')
+  searchGaps(@Query({ schema: searchGapsQuerySchema }) q: z.infer<typeof searchGapsQuerySchema>) {
+    return this.svc.searchGaps(q.days, q.limit);
   }
 
   @Post('categories')

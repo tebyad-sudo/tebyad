@@ -20,6 +20,7 @@ import {
 } from "@/lib/offline-db";
 import { toApiError } from "@/lib/use-api";
 import { Button, Card, ErrorText, Html, Input, Loading } from "@/components/ui";
+import { ProtectedContent } from "@/components/protected-content";
 import { CalculatorForm } from "@/components/calculator-form";
 
 const LOCK_TEXT: Record<NonNullable<OfflineStatus["lock"]>, string> = {
@@ -53,14 +54,16 @@ function ArticleView({ id }: { id: string }) {
       <Link href="/offline" onClick={openLocally(null)} className="text-sm text-brand">
         بازگشت به کتابخانه
       </Link>
-      <h1 className="text-xl font-bold">{a.title}</h1>
-      {a.summary && <p className="text-muted">{a.summary}</p>}
-      {a.sections.map((s, i) => (
-        <section key={i} className="space-y-2">
-          <h2 className="font-bold">{s.heading}</h2>
-          <Html html={s.html} />
-        </section>
-      ))}
+      <ProtectedContent className="space-y-4">
+        <h1 className="text-xl font-bold">{a.title}</h1>
+        {a.summary && <p className="text-muted">{a.summary}</p>}
+        {a.sections.map((s, i) => (
+          <section key={i} className="space-y-2">
+            <h2 className="font-bold">{s.heading}</h2>
+            <Html html={s.html} />
+          </section>
+        ))}
+      </ProtectedContent>
     </article>
   );
 }

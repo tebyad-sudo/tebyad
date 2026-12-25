@@ -14,6 +14,8 @@ import {
   uuid,
   vector,
   bigserial,
+  bigint,
+  check,
 } from 'drizzle-orm/pg-core';
 import { createdAt, EMBEDDING_DIMENSIONS, id, tsvector, updatedAt } from './_common.js';
 import { users } from './identity.js';
@@ -73,12 +75,26 @@ export const clinicalArticles = pgTable(
           sql`setweight(to_tsvector('simple', coalesce(${clinicalArticles.searchTitle}, '')), 'A') || setweight(to_tsvector('simple', coalesce(${clinicalArticles.searchBody}, '')), 'B')`,
       ),
     publishedAt: timestamp('published_at', { withTimezone: true }),
+    /** Opens of the article; tie-breaker in search and order of category lists (CLIN-01). */
+    viewCount: bigint('view_count', { mode: 'number' }).notNull().default(0),
+    /** Public cover image URL (served by the API, content-hash name). */
+    coverPath: text('cover_path'),
+    /** Public gallery image URLs, in order. */
+    gallery: jsonb('gallery').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Explanation audio/video (reference §4.2): an uploaded audio file or an https link. */
+    mediaType: text('media_type'),
+    mediaKey: text('media_key'),
+    mediaUrl: text('media_url'),
     updatedBy: uuid('updated_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index('clinical_articles_category_idx').on(t.categoryId),
+    index('clinical_articles_category_views_idx').on(t.categoryId, t.viewCount.desc()).where(sql`${t.status} = 'published'`),
+    check('clinical_article_media_type', sql`${t.mediaType} IS NULL OR ${t.mediaType} IN ('audio', 'video')`),
+    check('clinical_article_media_source', sql`${t.mediaType} IS NULL OR num_nonnulls(${t.mediaKey}, ${t.mediaUrl}) = 1`),
+    check('clinical_article_media_https', sql`${t.mediaUrl} IS NULL OR ${t.mediaUrl} LIKE 'https://%'`),
     index('clinical_articles_tsv_idx').using('gin', t.searchTsv),
     index('clinical_articles_title_trgm_idx').using('gin', t.searchTitle.op('gin_trgm_ops')),
   ],

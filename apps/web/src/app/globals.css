@@ -53,3 +53,15 @@ body {
 .prose-fa p { line-height: 2; margin-block: 0.5rem; }
 .prose-fa ul { list-style: disc; padding-inline-start: 1.5rem; }
 .prose-fa ol { list-style: decimal; padding-inline-start: 1.5rem; }
+
+/* CLIN-02: clinical text cannot be selected, long-press copied or printed. */
+.clinical-protected {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+@media print {
+  .clinical-protected {
+    display: none !important;
+  }
+}

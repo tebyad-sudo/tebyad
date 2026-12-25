@@ -12,6 +12,11 @@ const searchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+const pageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(30),
+});
+
 const offlineSyncSchema = z.object({
   /** Server time from the previous complete sync; omitted for a full download. */
   since: z.iso.datetime().optional(),
@@ -42,6 +47,13 @@ export class ClinicalController {
   @Get('categories')
   categories() {
     return this.clinical.categoryTree();
+  }
+
+  /** Articles of a category subtree, most viewed first (paged). */
+  @Public()
+  @Get('categories/:id/articles')
+  categoryArticles(@Param('id', { schema: z.uuid() }) id: string, @Query({ schema: pageQuerySchema }) q: z.infer<typeof pageQuerySchema>) {
+    return this.clinical.categoryArticles(id, q.page, q.pageSize);
   }
 
   @Get('search')
