@@ -1,19 +1,25 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Placeholder palette until the owner provides brand colors.
+ * Design tokens: brand palette of the reference spec §7.1 (primary #0043C6, accent
+ * #00C2FF, success #023617/#00B149, danger #4F1820/#991029). Light and dark mode follow
+ * the system unless the user picks one in the account settings (html[data-theme]).
+ * Text colours keep WCAG AA contrast on their background.
  * RTL-first: use logical utilities (ms-*, me-*, ps-*, pe-*, start-*, end-*).
  */
 :root {
-  --background: #f7f8fa;
+  --background: #f5f7fb;
   --surface: #ffffff;
-  --foreground: #1b1f27;
-  --muted: #5b6474;
-  --border: #e3e6eb;
-  --brand: #0f766e;
+  --foreground: #141a29;
+  --muted: #56607a;
+  --border: #e1e6f0;
+  --brand: #0043c6;
   --brand-contrast: #ffffff;
-  --danger: #b42318;
-  --success: #067647;
+  --accent: #00c2ff;
+  --danger: #991029;
+  --danger-strong: #4f1820;
+  --success: #023617;
+  --success-soft: #00b149;
 }
 
 @theme inline {
@@ -24,22 +30,55 @@
   --color-border: var(--border);
   --color-brand: var(--brand);
   --color-brand-contrast: var(--brand-contrast);
+  --color-accent: var(--accent);
   --color-danger: var(--danger);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --font-sans: "Vazirmatn Variable", Tahoma, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0f1216;
-    --surface: #171b21;
-    --foreground: #e8eaee;
-    --muted: #9aa3b2;
-    --border: #2a3039;
-    --brand: #2dd4bf;
-    --brand-contrast: #0f1216;
-    --success: #47cd89;
+  :root:not([data-theme="light"]) {
+    --background: #0b1020;
+    --surface: #131a2e;
+    --foreground: #e8ecf6;
+    --muted: #9aa5bf;
+    --border: #263152;
+    --brand: #6e9bff;
+    --brand-contrast: #0b1020;
+    --danger: #ff7a8f;
+    --success: #3ddc84;
   }
+}
+:root[data-theme="dark"] {
+  --background: #0b1020;
+  --surface: #131a2e;
+  --foreground: #e8ecf6;
+  --muted: #9aa5bf;
+  --border: #263152;
+  --brand: #6e9bff;
+  --brand-contrast: #0b1020;
+  --danger: #ff7a8f;
+  --success: #3ddc84;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Skeleton loader (reference spec §7.1) */
+.skeleton {
+  background: linear-gradient(90deg, var(--border) 25%, var(--surface) 50%, var(--border) 75%);
+  background-size: 200% 100%;
+  animation: skeleton 1.2s ease-in-out infinite;
+  border-radius: 0.75rem;
+}
+@keyframes skeleton {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
 }
 
 body {

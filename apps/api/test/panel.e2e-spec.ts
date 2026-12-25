@@ -96,7 +96,7 @@ describe('admin panel: Excel import, KPIs, staff alerts (e2e)', () => {
 
     const boss = (await loginAsAdmin(app, ['super_admin'])).token;
     const all = await http().get('/api/admin/kpis').query({ from: '2020-01-01', to: '2100-01-01' }).set(bearer(boss)).expect(200);
-    expect(Object.keys(all.body.sections)).toHaveLength(5);
+    expect(Object.keys(all.body.sections)).toHaveLength(6); // six areas of reference spec §8.2 (ops added in 0.8.0)
     const csv = await http().get('/api/admin/kpis/export.csv').set(bearer(fin)).expect(200);
     expect(csv.headers['content-type']).toContain('text/csv');
     expect(csv.text.charCodeAt(0)).toBe(0xfeff);

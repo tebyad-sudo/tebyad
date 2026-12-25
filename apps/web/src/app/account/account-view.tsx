@@ -9,6 +9,7 @@ import { Button, Card, ErrorText, Input, SecondaryButton } from "@/components/ui
 import { WalletTopup } from "@/components/wallet-topup";
 import { PushToggle } from "@/components/push-toggle";
 import { clearOffline } from "@/lib/offline-db";
+import { AccountExtras } from "./account-extras";
 
 const accessSourceLabel: Record<string, string> = {
   trial: "دوره آزمایشی",
@@ -146,6 +147,8 @@ export function AccountView() {
           <Button type="submit">ذخیره</Button>
         </form>
       </Card>
+
+      <AccountExtras onMobileChanged={() => void api<Profile>("/me").then(setMe, () => undefined)} />
 
       <Card className="space-y-3">
         <h2 className="font-bold">دستگاه‌های فعال (حداکثر ۲)</h2>

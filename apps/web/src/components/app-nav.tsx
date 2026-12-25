@@ -14,7 +14,7 @@ const ITEMS = [
   { href: "/exams", title: "آزمون", tour: "exams", icon: "M9 5h10M9 12h10M9 19h10M4 5l1 1 2-2M4 12l1 1 2-2M4 19l1 1 2-2" },
   { href: "/", title: "دستیار بالینی", tour: "clinical", icon: "M12 4v16M4 12h16", center: true },
   { href: "/library", title: "ویدیو و کتابخانه", tour: "library", icon: "M4 5h16v11H4zM10 8.5v4l3.5-2zM8 20h8" },
-  { href: "/flashcards/desk", title: "میز مطالعه", tour: "desk", icon: "M3 9h18M5 9v10M19 9v10M7 9V5h10v4" },
+  { href: "/desk", title: "میز مطالعه", tour: "desk", icon: "M3 9h18M5 9v10M19 9v10M7 9V5h10v4" },
 ] as const;
 
 /** The item whose href is the longest prefix of the path ("/" also covers /clinical). */

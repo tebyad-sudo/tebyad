@@ -188,7 +188,8 @@ interface Exam { id: string; title: string }
 /** New exam; the pass mark is a percent of the total score (DEC-082), empty = panel default. */
 function ExamForm() {
   const m = useMessage();
-  const empty = { title: "", source: "national", year: "", points: "3", passPercent: "", publish: false };
+  const lessons = useApi<{ lessons: Lesson[] }>("/exams/builder-options");
+  const empty = { title: "", source: "national", category: "residency", year: "", period: "", topic: "", points: "3", passPercent: "", publish: false };
   const [f, setF] = useState(empty);
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -198,7 +199,10 @@ function ExamForm() {
         json: {
           title: f.title,
           source: f.source,
+          category: f.category,
           year: f.year ? Number(toEnglishDigits(f.year)) : null,
+          period: f.period ? Number(toEnglishDigits(f.period)) : null,
+          topicLessonId: f.topic || null,
           pointsPerQuestion: Number(toEnglishDigits(f.points || "3")),
           passPercent: f.passPercent ? Number(toEnglishDigits(f.passPercent)) : null,
           isPublished: f.publish,
@@ -220,7 +224,27 @@ function ExamForm() {
             <option value="national">آزمون سراسری/دوره‌ای</option>
             <option value="authored">تألیفی</option>
           </Select>
+          <Select label="دسته" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
+            <option value="residency">دستیاری</option>
+            <option value="basic_sciences">علوم پایه</option>
+            <option value="pre_internship">پره‌انترنی</option>
+            <option value="clinical_competency">صلاحیت بالینی</option>
+            <option value="employment">استخدامی</option>
+            <option value="other">سایر</option>
+          </Select>
           <Input label="سال" inputMode="numeric" value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} />
+          {f.source === "national" ? (
+            <Input label="دوره (مثلاً ۵۳)" inputMode="numeric" value={f.period} onChange={(e) => setF({ ...f, period: e.target.value })} />
+          ) : (
+            <Select label="مبحث" value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value })}>
+              <option value="">—</option>
+              {lessons.data?.lessons.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.title}
+                </option>
+              ))}
+            </Select>
+          )}
           <Input label="نمره هر سؤال" inputMode="numeric" value={f.points} onChange={(e) => setF({ ...f, points: e.target.value })} />
           <Input label="حد قبولی (درصد کل نمره، خالی = پیش‌فرض پنل)" inputMode="numeric" value={f.passPercent} onChange={(e) => setF({ ...f, passPercent: e.target.value })} />
           <label className="flex items-center gap-2 text-sm">

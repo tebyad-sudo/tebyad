@@ -12,6 +12,6 @@ import { SmsSender, smsProvidersFactory } from './sms.js';
   imports: [UsersModule],
   controllers: [AuthController],
   providers: [OtpService, SessionService, SmsSender, smsProvidersFactory, AuthGuard, RolesGuard],
-  exports: [SessionService, SmsSender, AuthGuard, RolesGuard],
+  exports: [SessionService, SmsSender, AuthGuard, RolesGuard, OtpService],
 })
 export class AuthModule {}

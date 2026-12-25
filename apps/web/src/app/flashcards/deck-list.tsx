@@ -1,11 +1,12 @@
 "use client";
 
+import { normalizePersian } from "@tebyad/shared";
 import Link from "next/link";
 import { useState } from "react";
 import { api, type Profile } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
-import { Card, ErrorCard, Loading } from "@/components/ui";
+import { Card, ErrorCard, Input, Loading } from "@/components/ui";
 import { DeckProgress } from "./progress";
 
 export interface Deck {
@@ -36,6 +37,7 @@ export function DeckList() {
   const groups = useApi<Group[]>("/flashcards/groups");
   const me = useApi<Profile>("/me");
   const [shelf, setShelf] = useState<string>(ALL);
+  const [q, setQ] = useState("");
 
   async function toggleDesk(d: Deck) {
     await api(`/flashcards/desk/${d.id}`, { method: d.onDesk ? "DELETE" : "PUT" });
@@ -45,11 +47,14 @@ export function DeckList() {
   if (decks.error) return <ErrorCard error={decks.error} />;
   if (!decks.data) return <Loading />;
   const active = me.data?.access.active ?? true;
+  const deskDue = decks.data.filter((d) => d.onDesk).reduce((n, d) => n + d.dueCount, 0);
   const shelves = (groups.data ?? []).filter((g) => g.deckIds.length > 0);
   const hasOther = decks.data.some((d) => d.groupIds.length === 0);
 
   let shown = decks.data;
-  if (shelf === OTHER) shown = decks.data.filter((d) => d.groupIds.length === 0);
+  const needle = normalizePersian(q.trim());
+  if (needle) shown = decks.data.filter((d) => normalizePersian(`${d.title} ${d.description ?? ""} ${d.source ?? ""}`).includes(needle));
+  else if (shelf === OTHER) shown = decks.data.filter((d) => d.groupIds.length === 0);
   else if (shelf !== ALL) {
     const order = shelves.find((g) => g.id === shelf)?.deckIds ?? [];
     const byId = new Map(decks.data.map((d) => [d.id, d]));
@@ -64,9 +69,19 @@ export function DeckList() {
           میز مطالعه ({formatNumber(decks.data.filter((d) => d.onDesk).length)})
         </Link>
       </div>
+      <Input label="جستجو در فلش‌کارت‌ها" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="نام بسته، منبع یا موضوع" />
+      {deskDue > 0 && (
+        <Card className="flex flex-wrap items-center gap-3">
+          <span className="text-sm">{formatNumber(deskDue)} کارت از میز مطالعه برای امروز مانده است.</span>
+          <Link href="/flashcards/desk/study" className="ms-auto text-brand">
+            ادامه مرور
+          </Link>
+        </Card>
+      )}
       {decks.data.length === 0 && <p className="text-muted">هنوز دسته کارتی منتشر نشده است.</p>}
+      {needle && shown.length === 0 && <p className="text-muted">بسته‌ای با این عبارت پیدا نشد.</p>}
 
-      {shelves.length > 0 && (
+      {shelves.length > 0 && !needle && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="قفسه‌ها">
           {[{ id: ALL, title: "همه" }, ...shelves, ...(hasOther ? [{ id: OTHER, title: "سایر" }] : [])].map((g) => (
             <button

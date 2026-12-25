@@ -82,12 +82,16 @@ export class ExamsService implements OnModuleInit {
         id: exams.id,
         title: exams.title,
         source: exams.source,
+        category: exams.category,
         year: exams.year,
+        period: exams.period,
+        topicLessonId: exams.topicLessonId,
+        topic: sql<string | null>`(SELECT l.title FROM ${lessons} l WHERE l.id = ${exams.topicLessonId})`,
         questionCount: sql<number>`(SELECT count(*)::int FROM ${questions} q WHERE q.exam_id = ${exams.id} AND q.is_published)`,
       })
       .from(exams)
       .where(eq(exams.isPublished, true))
-      .orderBy(desc(exams.year), asc(exams.title));
+      .orderBy(asc(exams.category), desc(sql`coalesce(${exams.period}, 0)`), desc(exams.year), asc(exams.title));
   }
 
   /** Builder filters: available years per source, for the UI. */

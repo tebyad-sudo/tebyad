@@ -1,5 +1,7 @@
 | ماژول | متد | مسیر | دسترسی | توضیح |
 |---|---|---|---|---|
+| account | `POST` | `/api/me/mobile/request` | ورود |  |
+| account | `POST` | `/api/me/mobile/confirm` | ورود |  |
 | admin | `GET` | `/api/admin/mfa` | ورود |  |
 | admin | `POST` | `/api/admin/mfa/enroll` | ورود |  |
 | admin | `POST` | `/api/admin/mfa/confirm` | ورود |  |
@@ -105,6 +107,10 @@
 | courses | `POST` | `/api/admin/courses/videos/:id/transcode` | نقش: content_admin |  |
 | courses | `POST` | `/api/admin/courses/:id/quizzes` | نقش: content_admin |  |
 | courses | `POST` | `/api/admin/courses/:id/enrollments` | نقش: content_admin |  |
+| desk | `GET` | `/api/me/desk` | ورود |  |
+| desk | `GET` | `/api/me/inbox` | ورود |  |
+| desk | `GET` | `/api/me/certificates` | ورود | The user's course certificates (profile page, reference spec §7.2). |
+| desk | `GET` | `/api/section-search` | عمومی |  |
 | exams | `GET` | `/api/exams` | ورود |  |
 | exams | `GET` | `/api/exams/builder-options` | ورود |  |
 | exams | `POST` | `/api/exam-attempts` | ورود |  |
@@ -196,4 +202,4 @@
 | users | `POST` | `/api/me/onboarding` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 195 routes -->
+<!-- 201 routes -->
