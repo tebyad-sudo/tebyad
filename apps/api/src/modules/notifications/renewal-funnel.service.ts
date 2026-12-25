@@ -17,7 +17,7 @@ export function personalCode(prefix: 'RN' | 'WB'): string {
 }
 
 /**
- * Renewal funnel (reference spec §5.6, PAY-02, DEC-076). Runs hourly and is
+ * Renewal funnel (reference spec §5.6, PAY-02, DEC-076). Runs hourly during the day and is
  * idempotent: each step looks for its own earlier code before making one.
  *  - `renewalDiscountDaysBefore` days before the end: a personal renewal code
  *    (`renewalDiscountPercent`, default 20%).
@@ -40,7 +40,7 @@ export class RenewalFunnelService implements OnModuleInit {
   onModuleInit() {
     this.jobs.handle(QUEUES.renewalFunnel, async () => {
       await this.run();
-    }, '15 * * * *');
+    }, '15 6-14 * * *'); // UTC: 9:45 to 17:45 in Tehran, so no offer SMS arrives at night
   }
 
   async run(): Promise<{ renewal: number; winback: number }> {

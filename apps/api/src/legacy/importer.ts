@@ -196,7 +196,8 @@ export class LegacyImporter {
       const title = sanitizePlain(String(m.Name ?? `اشتراک ${days} روزه`)).replace(/\u2B50\uFE0F?/gu, '').replace(/\s+/g, ' ').trim();
       const [plan] = await this.db
         .insert(s.subscriptionPlans)
-        .values({ code: planCode(days), title, durationDays: days, sortOrder: i + 1 })
+        // Kept for history and imported periods, not for sale: the new plans have their own prices.
+        .values({ code: planCode(days), title, durationDays: days, sortOrder: i + 1, isActive: false })
         .onConflictDoUpdate({ target: s.subscriptionPlans.code, set: { title, durationDays: days } })
         .returning({ id: s.subscriptionPlans.id });
       const [current] = await this.db
@@ -300,7 +301,7 @@ export class LegacyImporter {
     for (const [i, d] of sorted.entries()) {
       const id = String(d._id);
       const title = sanitizePlain(String(d.Name ?? '')).trim() || 'بسته فلش‌کارت';
-      const description = cleanText(d.Disc) ? sanitizePlain(String(d.Disc)) : null;
+      const description = cleanText(d.Disc) ? sanitizeRichHtml(String(d.Disc)) : null;
       const cover = legacyMediaPath(d.Pic ?? d.PicUrl);
       if (cover) this.media.add(cover);
       const product = { title, description, coverPath: cover ? legacyMediaUrl(cover) : null, sortOrder: i, isPublished: true, updatedAt: this.now };
@@ -469,7 +470,7 @@ export class LegacyImporter {
       const { chapterId } = await this.upsertCourse('chvideocourses', id, {
         slug: `vc-${id.slice(-8)}`,
         title: sanitizePlain(String(c.Title ?? '')).trim() || 'دوره ویدیویی',
-        description: cleanText(c.Disc) ? sanitizePlain(String(c.Disc)) : null,
+        description: cleanText(c.Disc) ? sanitizeRichHtml(String(c.Disc)) : null,
         priceRial: sale && sale > 0n ? sale : list,
         cover,
       });
@@ -497,7 +498,7 @@ export class LegacyImporter {
         slug: `tt-${id.slice(-8)}`,
         // Some channels are missing from the export: titled from their first episode and flagged in the report.
         title: c ? sanitizePlain(String(c.Title ?? '')).trim() : `مجموعه ویدیویی: ${sanitizePlain(String(first?.Title ?? '')).trim().slice(0, 80)}`,
-        description: c && cleanText(c.Disc) ? sanitizePlain(String(c.Disc)) : null,
+        description: c && cleanText(c.Disc) ? sanitizeRichHtml(String(c.Disc)) : null,
         priceRial: c ? (sale && sale > 0n ? sale : list) : null,
         cover,
       });

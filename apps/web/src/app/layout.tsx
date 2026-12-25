@@ -7,6 +7,7 @@ import { AppNav } from "@/components/app-nav";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { ClientErrorReporter } from "@/components/error-reporter";
 import { OnboardingTour } from "@/components/onboarding-tour";
+import { UtmCapture } from "@/components/utm-capture";
 import { ConnectionBanner } from "@/components/connection-banner";
 
 export const metadata: Metadata = {
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </footer>
         <ServiceWorkerRegister />
         <ClientErrorReporter />
+        <UtmCapture />
         <OnboardingTour />
       </body>
     </html>

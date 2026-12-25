@@ -17,17 +17,37 @@ import {
   users,
   utmTouches,
 } from '../../db/schema/index.js';
+import { lockUserAccess, nextPeriodStart } from '../billing/access-lock.js';
 import { effectivePriceRial, extendAccess } from '../catalog/pricing.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { LedgerService, type Tx } from '../wallet/ledger.service.js';
-import { PaymentGateway } from './gateway.js';
+import { type GatewayAnswer, PaymentGateway } from './gateway.js';
 import type { CheckoutDto } from './payments.schemas.js';
 
 type Payment = typeof payments.$inferSelect;
 
-/** Ledger accounts per purchase type. course_revenue holds every single-product sale (ADR-0015). */
 /** How long the recovery job keeps retrying activation before crediting the wallet (DEC-081). */
 export const RECOVERY_WINDOW_MS = 60 * 60 * 1000;
+/** A payment without a callback is asked about after this; most users are back from the gateway by then. */
+const INQUIRE_AFTER_MS = 5 * 60 * 1000;
+/** After this many inquiries in a row without a reply the gateway is taken as down for this run. */
+const GATEWAY_DOWN_AFTER = 3;
+/** While the gateway gives no clear answer a payment is kept open this long, then finance is told. */
+const UNANSWERED_MAX_MS = 24 * 60 * 60 * 1000;
+/** Statuses a confirmed payment may still be settled from. */
+const SETTLEABLE = ['pending', 'cancelled', 'failed'] as const;
+
+/** Ledger accounts per purchase type. course_revenue holds every single-product sale (ADR-0015). */
+/** Why a confirmed payment was credited to the wallet by applyPaid(); shown to finance. */
+const CREDIT_REASONS: Record<string, string | undefined> = {
+  duplicate: 'خرید تکراری محصولی که قبلاً داشت',
+  discount_already_used: 'پرداخت با کد تخفیفی که پیش‌تر استفاده شده بود',
+};
+
+function isUniqueViolation(e: unknown, constraint: string): boolean {
+  const pg = ((e as { cause?: unknown }).cause ?? e) as { code?: string; constraint?: string };
+  return pg.code === '23505' && pg.constraint === constraint;
+}
 
 function revenueFor(purpose: Payment['purpose']) {
   return purpose === 'subscription'
@@ -55,8 +75,10 @@ export interface CheckoutResult {
  * - A discount code is locked (FOR UPDATE) while its uses are counted, so two
  *   concurrent checkouts cannot exceed `max_uses`. Pending payments hold a use
  *   until they expire (PAYMENT_PENDING_TTL_MINUTES).
- * - The gateway callback is processed under a row lock and only once; the
- *   gateway's server-side verify() is the only proof of payment.
+ * - The gateway is asked outside any DB transaction; its answer is then applied under
+ *   a row lock and only once. Its server-side answer is the only proof of payment.
+ * - A payment is failed only on a clear "no money" answer. Timeouts and temporary errors
+ *   leave it pending; the expiry job asks again (also when the browser never came back).
  * - Every paid payment is posted to the double-entry ledger with key `payment:<id>`,
  *   so retries never double-post and the daily reconcile can match them.
  * - No refunds (DEC-051).
@@ -88,7 +110,7 @@ export class PaymentsService {
     const [existing] = await this.db.select().from(payments).where(eq(payments.idempotencyKey, idempotencyKey));
     if (existing) return this.toResult(existing);
 
-    const created = await this.db.transaction(async (tx) => {
+    const create = () => this.db.transaction(async (tx) => {
       const utmTouchId = await this.latestTouch(tx, userId, ctx.anonymousId);
       if (dto.purpose === 'wallet_topup') {
         const amount = BigInt(dto.amountRial);
@@ -150,6 +172,15 @@ export class PaymentsService {
       if (via === 'wallet' || via === 'none') return this.markPaid(tx, p!, null, { via });
       return p!;
     });
+    let created: Payment;
+    try {
+      created = await create();
+    } catch (e) {
+      // The same request sent twice at the same moment: the other one won, answer with its payment.
+      const [twin] = isUniqueViolation(e, 'payments_idempotency_uq') ? await this.db.select().from(payments).where(eq(payments.idempotencyKey, idempotencyKey)) : [];
+      if (!twin) throw e;
+      return this.toResult(twin);
+    }
 
     if (created.status !== 'pending') return this.toResult(created);
 
@@ -193,43 +224,69 @@ export class PaymentsService {
       await this.settle(found.id, authority, query);
     } catch (e) {
       // Gateway unreachable or slow: the payment stays pending; the result page polls and
-      // the reconcile job (or the user's next refresh) verifies it again.
+      // the expiry job (or the user's next refresh) asks again.
       this.log.warn(`callback verify failed for payment ${found.id}: ${String(e)}`);
     }
     return found.id;
   }
 
-  private async settle(paymentId: string, authority: string, query: Record<string, string>) {
-    const found = { id: paymentId };
-    let verified = false;
-    let refId: string | null = null;
+  /**
+   * Asks the gateway (outside any transaction: it can take seconds) and applies the answer.
+   * `query` = the browser came back with it; null = we ask on our own.
+   */
+  private async settle(paymentId: string, authority: string, query: Record<string, string> | null): Promise<GatewayAnswer | null> {
+    const [p] = await this.db.select().from(payments).where(eq(payments.id, paymentId));
+    // "cancelled" = expired while the user was still at the gateway: still ask, the money may have arrived.
+    if (!p || (p.status !== 'pending' && p.status !== 'cancelled')) return null;
+    const amountRial = p.amountRial - p.discountRial;
+    const answer = query ? await this.gateway.verify({ authority, amountRial, query }) : await this.gateway.inquire({ authority, amountRial });
+    if (!answer.ok) {
+      // Without a callback "not paid" may only mean "not paid yet"; expiry decides about those.
+      if (query && answer.final) await this.markFailed(paymentId, answer);
+      return answer;
+    }
     try {
-      await this.settleTx(found, authority, query, (r) => {
-        verified = true;
-        refId = r;
-      });
+      await this.applyPaid(paymentId, answer);
     } catch (e) {
       // Money taken at the gateway but our side failed: tell finance, support and the super
       // admin now (reference spec §8). The payment stays pending with verified_at set, so the
       // recovery job retries it and, if it still fails, credits the user's wallet (DEC-081).
-      if (verified) {
-        this.log.error(`payment ${paymentId} verified at gateway but activation failed: ${(e as Error).message}`);
-        await this.db.update(payments).set({ verifiedAt: sql`coalesce(${payments.verifiedAt}, now())`, gatewayRefId: sql`coalesce(${payments.gatewayRefId}, ${refId})` }).where(eq(payments.id, paymentId));
-        await this.notifications
-          .alertStaff(['finance_admin', 'support_agent', 'super_admin'], 'payment_activation_failed', { key: `payment:${paymentId}`, paymentId })
-          .catch((err: unknown) => this.log.error(`staff alert failed: ${String(err)}`));
-      }
+      this.log.error(`payment ${paymentId} verified at gateway but activation failed: ${(e as Error).message}`);
+      await this.markVerified(this.db, paymentId, answer.refId);
+      await this.notifications
+        .alertStaff(['finance_admin', 'support_agent', 'super_admin'], 'payment_activation_failed', { key: `payment:${paymentId}`, paymentId })
+        .catch((err: unknown) => this.log.error(`staff alert failed: ${String(err)}`));
       throw e;
     }
-    await this.noticeDuplicate(paymentId);
+    await this.noticeCredited(paymentId);
+    return answer;
   }
 
-  /** A product bought again while already owned for ever: markPaid moved the money to the wallet; tell the user and finance. */
-  private async noticeDuplicate(paymentId: string) {
+  private async markVerified(db: Db | Tx, paymentId: string, refId: string) {
+    await db
+      .update(payments)
+      .set({ verifiedAt: sql`coalesce(${payments.verifiedAt}, now())`, gatewayRefId: sql`coalesce(${payments.gatewayRefId}, ${refId})` })
+      .where(eq(payments.id, paymentId));
+  }
+
+  private async markFailed(paymentId: string, answer: { reason: string; raw: unknown }) {
+    await this.db.transaction(async (tx) => {
+      // Not when a parallel request already settled it, or the money was confirmed earlier.
+      const failed = await tx
+        .update(payments)
+        .set({ status: 'failed', gatewayRaw: { reason: answer.reason, raw: answer.raw } })
+        .where(and(eq(payments.id, paymentId), inArray(payments.status, ['pending', 'cancelled']), isNull(payments.verifiedAt)))
+        .returning({ id: payments.id });
+      if (failed.length > 0) await tx.delete(discountRedemptions).where(eq(discountRedemptions.paymentId, paymentId));
+    });
+  }
+
+  /** The money went to the wallet instead of the purchase (see CREDIT_REASONS): tell the user and finance. */
+  private async noticeCredited(paymentId: string) {
     const [p] = await this.db.select().from(payments).where(eq(payments.id, paymentId));
     const raw = (p?.gatewayRaw ?? {}) as Record<string, unknown>;
-    if (!p || raw['creditedToWallet'] !== 'duplicate') return;
-    await this.walletCreditNotices(p, 'خرید تکراری محصولی که قبلاً داشت');
+    const reason = CREDIT_REASONS[String(raw['creditedToWallet'])];
+    if (p && reason) await this.walletCreditNotices(p, reason);
   }
 
   private async walletCreditNotices(p: Payment, reason: string) {
@@ -250,17 +307,17 @@ export class PaymentsService {
     const rows = await this.db
       .select()
       .from(payments)
-      .where(and(inArray(payments.status, ['pending', 'cancelled']), isNotNull(payments.verifiedAt), isNotNull(payments.gatewayAuthority)))
+      .where(and(inArray(payments.status, [...SETTLEABLE]), isNotNull(payments.verifiedAt), isNotNull(payments.gatewayAuthority)))
       .limit(200);
     let activated = 0;
     let credited = 0;
     for (const p of rows) {
       try {
-        await this.settleTx({ id: p.id }, p.gatewayAuthority!, {}, () => undefined, true);
+        await this.applyPaid(p.id, { refId: p.gatewayRefId ?? `recovered:${p.id}`, raw: { recovered: true } });
         const [after] = await this.db.select({ status: payments.status }).from(payments).where(eq(payments.id, p.id));
         if (after?.status === 'paid') {
           activated++;
-          await this.noticeDuplicate(p.id);
+          await this.noticeCredited(p.id);
           continue;
         }
       } catch (e) {
@@ -277,11 +334,11 @@ export class PaymentsService {
   }
 
   /** Moves a confirmed payment's money to the user's wallet instead of the purchase. Idempotent with the purchase itself (same ledger key). */
-  private async creditToWallet(paymentId: string, reason: string): Promise<boolean> {
-    return this.db.transaction(async (tx) => {
+  private async creditToWallet(paymentId: string, reason: string, outer?: Tx): Promise<boolean> {
+    const run = async (tx: Tx) => {
       await tx.execute(sql`SELECT 1 FROM ${payments} WHERE ${payments.id} = ${paymentId} FOR UPDATE`);
       const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId));
-      if (!p || (p.status !== 'pending' && p.status !== 'cancelled')) return false;
+      if (!p || p.status === 'paid') return false;
       const payable = p.amountRial - p.discountRial;
       const clearing = await this.ledger.systemAccountId('gateway_clearing', tx);
       const wallet = await this.ledger.userWalletAccountId(p.userId, tx);
@@ -304,29 +361,32 @@ export class PaymentsService {
         .set({ status: 'paid', paidAt: new Date(), gatewayRaw: { creditedToWallet: reason, before: p.gatewayRaw ?? null } })
         .where(eq(payments.id, p.id));
       return true;
-    });
+    };
+    return outer ? run(outer) : this.db.transaction(run);
   }
 
   /**
-   * `alreadyVerified`: the gateway confirmed this payment earlier (verified_at is set), so
-   * it is not asked again. A second verify can answer "already verified" or time out, and
-   * must never turn money we hold into a failed payment.
+   * Books money the gateway confirmed and grants the purchase, once. Called with a fresh
+   * gateway answer, or by the recovery job for a payment confirmed earlier (which is not
+   * asked again: a second answer must never turn money we hold into a failed payment).
    */
-  private async settleTx(found: { id: string }, authority: string, query: Record<string, string>, onVerified: (refId: string) => void, alreadyVerified = false) {
+  private async applyPaid(paymentId: string, result: { refId: string; raw: unknown }) {
     await this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT 1 FROM ${payments} WHERE ${payments.id} = ${found.id} FOR UPDATE`);
-      const [p] = await tx.select().from(payments).where(eq(payments.id, found.id));
-      // "cancelled" = expired while the user was still at the gateway: still verify, the money may have arrived.
-      if (!p || (p.status !== 'pending' && p.status !== 'cancelled')) return;
-      const result = alreadyVerified && p.verifiedAt ? { ok: true as const, refId: p.gatewayRefId ?? `recovered:${p.id}`, raw: { recovered: true } } : await this.gateway.verify({ authority, amountRial: p.amountRial - p.discountRial, query });
-      if (result.ok) onVerified(result.refId);
-      if (!result.ok) {
-        await tx.update(payments).set({ status: 'failed', gatewayRaw: { reason: result.reason, raw: result.raw } }).where(eq(payments.id, p.id));
-        await tx.delete(discountRedemptions).where(eq(discountRedemptions.paymentId, p.id));
-        return;
-      }
-      if (p.status === 'cancelled' && p.discountCodeId) {
-        // The use was released on expiry; take it again (may exceed max_uses by one, logged for the reconcile report).
+      // Same lock order as checkout (discount code, then payment), so the two cannot deadlock.
+      await tx.execute(sql`SELECT 1 FROM ${discountCodes} WHERE ${discountCodes.id} = (SELECT discount_code_id FROM ${payments} WHERE ${payments.id} = ${paymentId}) FOR UPDATE`);
+      await tx.execute(sql`SELECT 1 FROM ${payments} WHERE ${payments.id} = ${paymentId} FOR UPDATE`);
+      const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId));
+      if (!p || p.status === 'paid') return;
+      if (p.status !== 'pending' && p.discountCodeId) {
+        // The use was released (expiry, or the user started again with the same code). When
+        // the user's allowed uses are spent meanwhile, this old checkout must not give the
+        // discount once more: the money goes to the wallet.
+        if (await this.discountSpent(tx, p.discountCodeId, p.userId)) {
+          await this.markVerified(tx, p.id, result.refId);
+          await this.creditToWallet(p.id, 'discount_already_used', tx);
+          return;
+        }
+        // Take the use again (may exceed max_uses by one, listed in the reconcile report).
         await tx.insert(discountRedemptions).values({ discountCodeId: p.discountCodeId, userId: p.userId, paymentId: p.id }).onConflictDoNothing();
       }
       const payable = p.amountRial - p.discountRial;
@@ -376,19 +436,59 @@ export class PaymentsService {
     return rows.map((p) => ({ ...this.toResult(p), purpose: p.purpose, refId: p.gatewayRefId, paidAt: p.paidAt, createdAt: p.createdAt }));
   }
 
-  /** Cancels unpaid gateway payments older than the TTL and frees their discount uses. */
-  async expirePending(): Promise<number> {
-    const cutoff = new Date(Date.now() - this.env.PAYMENT_PENDING_TTL_MINUTES * 60_000);
+  /**
+   * Every 5 minutes. Asks the gateway about each open payment (the browser may never have come
+   * back, or an earlier answer timed out), so a paid one is activated without the user.
+   * Then unpaid payments older than the TTL are cancelled and their discount uses freed.
+   * A payment the gateway gives no clear answer about stays open for up to a day.
+   */
+  async expirePending(now = new Date()): Promise<number> {
+    const open = await this.db
+      .select()
+      .from(payments)
+      .where(and(eq(payments.status, 'pending'), isNull(payments.verifiedAt), lte(payments.createdAt, new Date(now.getTime() - INQUIRE_AFTER_MS))))
+      .orderBy(payments.createdAt)
+      .limit(500);
+    const cutoff = now.getTime() - this.env.PAYMENT_PENDING_TTL_MINUTES * 60_000;
+    let expired = 0;
+    let noReply = 0;
+    for (const p of open) {
+      const age = now.getTime() - p.createdAt.getTime();
+      let unanswered = false;
+      if (p.gatewayAuthority && p.gateway === this.gateway.name) {
+        try {
+          if (noReply >= GATEWAY_DOWN_AFTER) throw new Error('gateway is not answering');
+          const answer = await this.settle(p.id, p.gatewayAuthority, null);
+          noReply = 0;
+          if (!answer || answer.ok) continue;
+          unanswered = !answer.final;
+        } catch (e) {
+          this.log.warn(`inquiry failed for payment ${p.id}: ${(e as Error).message}`);
+          unanswered = true;
+          noReply++;
+        }
+      }
+      if (p.createdAt.getTime() > cutoff || (unanswered && age < UNANSWERED_MAX_MS)) continue;
+      if (!(await this.cancelPending(p.id))) continue;
+      expired++;
+      if (unanswered) {
+        await this.notifications
+          .alertStaff(['finance_admin', 'super_admin'], 'payment_unanswered', { key: `unanswered:${p.id}`, paymentId: p.id })
+          .catch((err: unknown) => this.log.error(`staff alert failed: ${String(err)}`));
+      }
+    }
+    return expired;
+  }
+
+  private cancelPending(paymentId: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
-      const expired = await tx
+      const rows = await tx
         .update(payments)
         .set({ status: 'cancelled' })
-        .where(and(eq(payments.status, 'pending'), lte(payments.createdAt, cutoff)))
+        .where(and(eq(payments.id, paymentId), eq(payments.status, 'pending'), isNull(payments.verifiedAt)))
         .returning({ id: payments.id });
-      if (expired.length > 0) {
-        await tx.delete(discountRedemptions).where(inArray(discountRedemptions.paymentId, expired.map((e) => e.id)));
-      }
-      return expired.length;
+      if (rows.length > 0) await tx.delete(discountRedemptions).where(eq(discountRedemptions.paymentId, paymentId));
+      return rows.length > 0;
     });
   }
 
@@ -463,6 +563,15 @@ export class PaymentsService {
       (d!.scope === 'product' && target.kind === 'product' && d!.productId === target.productId);
     if (!fits) throw new ApiError(HttpStatus.BAD_REQUEST, 'DISCOUNT_NOT_APPLICABLE', 'این کد تخفیف برای این خرید نیست');
 
+    // The user's own unfinished checkouts with this code do not block a new try. If one of
+    // them is paid after all, applyPaid() decides (see discountSpent).
+    const abandoned = await tx
+      .update(payments)
+      .set({ status: 'cancelled' })
+      .where(and(eq(payments.userId, userId), eq(payments.discountCodeId, id), eq(payments.status, 'pending'), isNull(payments.verifiedAt)))
+      .returning({ id: payments.id });
+    if (abandoned.length > 0) await tx.delete(discountRedemptions).where(inArray(discountRedemptions.paymentId, abandoned.map((a) => a.id)));
+
     const [uses] = await tx
       .select({
         total: sql<number>`count(*)::int`,
@@ -474,6 +583,17 @@ export class PaymentsService {
     if (d!.maxUses !== null && uses!.total >= d!.maxUses) throw new ApiError(HttpStatus.BAD_REQUEST, 'DISCOUNT_EXHAUSTED', 'ظرفیت این کد تخفیف تمام شده است');
     if (uses!.mine >= d!.maxUsesPerUser) throw new ApiError(HttpStatus.BAD_REQUEST, 'DISCOUNT_ALREADY_USED', 'شما قبلاً از این کد استفاده کرده‌اید');
     return { id: d!.id, percentOff: d!.percentOff, amountOffRial: d!.amountOffRial };
+  }
+
+  /** The user already paid with this code as often as allowed. The caller holds the lock on the code. */
+  private async discountSpent(tx: Tx, discountCodeId: string, userId: string): Promise<boolean> {
+    const [d] = await tx.select({ max: discountCodes.maxUsesPerUser }).from(discountCodes).where(eq(discountCodes.id, discountCodeId));
+    const [used] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(discountRedemptions)
+      .innerJoin(payments, eq(payments.id, discountRedemptions.paymentId))
+      .where(and(eq(discountRedemptions.discountCodeId, discountCodeId), eq(discountRedemptions.userId, userId), eq(payments.status, 'paid')));
+    return used!.n >= d!.max;
   }
 
   private async latestTouch(tx: Tx, userId: string, anonymousId: string | null): Promise<string | null> {
@@ -493,16 +613,11 @@ export class PaymentsService {
       .set({ status: 'paid', paidAt: new Date(), gatewayRefId: refId, gatewayRaw: raw as object })
       .where(eq(payments.id, p.id))
       .returning();
+    if (p.purpose !== 'wallet_topup') await lockUserAccess(tx, p.userId);
     if (p.purpose === 'subscription') {
       const [plan] = await tx.select().from(subscriptionPlans).where(eq(subscriptionPlans.id, p.planId!));
       const now = new Date();
-      const [last] = await tx
-        .select({ endsAt: subscriptionPeriods.endsAt })
-        .from(subscriptionPeriods)
-        .where(and(eq(subscriptionPeriods.userId, p.userId), isNull(subscriptionPeriods.revokedAt), gt(subscriptionPeriods.endsAt, now)))
-        .orderBy(desc(subscriptionPeriods.endsAt))
-        .limit(1);
-      const startsAt = last ? last.endsAt : now;
+      const startsAt = await nextPeriodStart(tx, p.userId, now);
       await tx.insert(subscriptionPeriods).values({
         userId: p.userId,
         planId: plan!.id,

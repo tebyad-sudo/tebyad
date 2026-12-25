@@ -19,6 +19,7 @@ export default defineConfig({
       OTP_RESEND_COOLDOWN_SECONDS: '0',
       OTP_MAX_PER_HOUR: '1000',
       RATE_LIMIT_PER_MINUTE: '100000',
+      OTP_VERIFY_PER_IP_PER_MINUTE: '100000',
       // admin.e2e-spec.ts turns MFA on for itself; other suites test features, not the second factor.
       ADMIN_MFA_ROLES: '',
       JOBS_MODE: 'off',

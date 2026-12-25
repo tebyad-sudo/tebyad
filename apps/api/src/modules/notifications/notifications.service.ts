@@ -23,6 +23,7 @@ export const TEMPLATES = {
   payment_credited_wallet_staff: (p: Record<string, unknown>) => ({ title: 'واریز خودکار به کیف پول', text: `طبیاد: پرداخت ${String(p['paymentId']).slice(0, 8)} (${String(p['toman'])} تومان) به کیف پول کاربر برگشت؛ دلیل: ${String(p['reason'])}.`, url: '/admin/payments' }),
   support_new_ticket: (p: Record<string, unknown>) => ({ title: 'تیکت جدید', text: `طبیاد: تیکت جدید «${String(p['subject']).slice(0, 40)}» ثبت شد.`, url: `/admin/support` }),
   payment_activation_failed: (p: Record<string, unknown>) => ({ title: 'خطای فعال‌سازی', text: `طبیاد: پرداخت ${String(p['paymentId']).slice(0, 8)} موفق بود ولی فعال‌سازی انجام نشد.`, url: `/admin/payments` }),
+  payment_unanswered: (p: Record<string, unknown>) => ({ title: 'پرداخت بی‌پاسخ', text: `طبیاد: درگاه تا یک روز درباره پرداخت ${String(p['paymentId']).slice(0, 8)} پاسخ روشنی نداد؛ در پنل درگاه بررسی کنید.`, url: `/admin/payments` }),
 } as const;
 export type TemplateName = keyof typeof TEMPLATES;
 
@@ -119,24 +120,34 @@ export class NotificationsService implements OnModuleInit {
     return staff.length;
   }
 
+  /** Worker job; pg-boss calls it again after a failure, so a `failed` row is tried again too. */
   async deliver(notificationId: string): Promise<void> {
     const [n] = await this.db
       .select({ n: notifications, mobile: users.mobile })
       .from(notifications)
       .innerJoin(users, eq(users.id, notifications.userId))
       .where(eq(notifications.id, notificationId));
-    if (!n || n.n.status !== 'queued') return;
+    if (!n || (n.n.status !== 'queued' && n.n.status !== 'failed')) return;
     const msg = TEMPLATES[n.n.template as TemplateName]((n.n.payload ?? {}) as Record<string, unknown>);
     try {
       if (n.n.channel === 'sms') {
         await this.sms.sendText(n.mobile, msg.text);
       } else if (n.n.channel === 'web_push') {
         const subs = await this.db.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.userId, n.n.userId), eq(pushSubscriptions.isActive, true)));
+        let delivered = 0;
+        let lastError: unknown;
         for (const s of subs) {
-          if ((await this.push.send(s, msg)) === 'gone') await this.db.update(pushSubscriptions).set({ isActive: false }).where(eq(pushSubscriptions.id, s.id));
+          try {
+            if ((await this.push.send(s, msg)) === 'gone') await this.db.update(pushSubscriptions).set({ isActive: false }).where(eq(pushSubscriptions.id, s.id));
+            else delivered++;
+          } catch (e) {
+            lastError = e;
+          }
         }
+        // Retry only when no device got it, so the others do not see it twice.
+        if (lastError && delivered === 0) throw lastError;
       }
-      await this.db.update(notifications).set({ status: 'sent', sentAt: new Date() }).where(eq(notifications.id, notificationId));
+      await this.db.update(notifications).set({ status: 'sent', sentAt: new Date(), error: null }).where(eq(notifications.id, notificationId));
     } catch (e) {
       await this.db.update(notifications).set({ status: 'failed', error: String((e as Error).message).slice(0, 500) }).where(eq(notifications.id, notificationId));
       throw e;

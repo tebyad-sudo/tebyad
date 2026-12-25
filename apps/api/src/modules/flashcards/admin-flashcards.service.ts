@@ -60,7 +60,7 @@ export class AdminFlashcardsService {
     const before = await this.deck(id);
     await this.db
       .update(products)
-      .set({ title: sanitizePlain(input.title), description: input.description ? sanitizePlain(input.description) : null, isPublished: input.isPublished, updatedAt: new Date() })
+      .set({ title: sanitizePlain(input.title), description: input.description ? sanitizeRichHtml(input.description) : null, isPublished: input.isPublished, updatedAt: new Date() })
       .where(eq(products.id, id));
     if (input.source !== undefined) {
       await this.db.update(flashcardDecks).set({ source: input.source ? sanitizePlain(input.source) : null, updatedAt: new Date() }).where(eq(flashcardDecks.id, id));

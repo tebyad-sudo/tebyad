@@ -2,8 +2,27 @@ import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, normalize, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
-import { Global, Inject, Injectable, Module } from '@nestjs/common';
+import type { Response } from 'express';
+import { Global, Inject, Injectable, Logger, Module } from '@nestjs/common';
 import { ENV, type Env } from '../../config/env.js';
+
+/**
+ * Sends a stored file. A read error (disk, file removed meanwhile) ends the request instead of
+ * crashing the process, and a client that goes away does not leave the file open.
+ */
+export function pipeStored(stream: Readable, res: Response): void {
+  stream.on('error', (e) => {
+    new Logger('Storage').error(`read failed: ${e.message}`);
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    for (const h of ['Content-Length', 'Content-Range', 'Content-Type', 'Content-Disposition', 'Cache-Control', 'Accept-Ranges']) res.removeHeader(h);
+    res.status(500).json({ statusCode: 500, code: 'MEDIA_READ_FAILED', message: 'خواندن فایل انجام نشد. دوباره تلاش کنید' });
+  });
+  res.on('close', () => stream.destroy());
+  stream.pipe(res);
+}
 
 /**
  * File storage behind an interface (AGENTS.md rule 7). Today: local disk (a Docker

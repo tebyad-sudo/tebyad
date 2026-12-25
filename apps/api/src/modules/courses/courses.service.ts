@@ -27,6 +27,8 @@ const VIDEO_KINDS = ['course', 'channel'] as const;
 
 /** Extra seconds allowed per progress report beyond wall-clock time (network jitter). */
 const PROGRESS_SLACK_SECONDS = 5;
+/** The first report of a video has no earlier one to measure from; the player reports every 15 seconds. */
+const FIRST_REPORT_SECONDS = 15;
 
 /**
  * Learner side of courses (DEC-040..044): catalogue, playback links, watch
@@ -198,14 +200,16 @@ export class CoursesService {
     const duration = video.durationSeconds ?? 0;
     const position = Math.min(dto.positionSeconds, duration);
     return this.db.transaction(async (tx) => {
-      await tx.insert(videoProgress).values({ userId, videoId, watchedSeconds: 0, lastPositionSeconds: 0 }).onConflictDoNothing();
+      const first = await tx.insert(videoProgress).values({ userId, videoId, watchedSeconds: 0, lastPositionSeconds: 0 }).onConflictDoNothing().returning({ videoId: videoProgress.videoId });
       const [cur] = await tx
         .select()
         .from(videoProgress)
         .where(and(eq(videoProgress.userId, userId), eq(videoProgress.videoId, videoId)))
         .for('update');
-      const elapsed = Math.max(0, Math.floor((Date.now() - cur!.updatedAt.getTime()) / 1000)) + PROGRESS_SLACK_SECONDS;
-      const watched = Math.min(duration, cur!.watchedSeconds + Math.min(dto.secondsWatched, elapsed));
+      const elapsed = Math.max(0, Math.floor((Date.now() - cur!.updatedAt.getTime()) / 1000));
+      // The slack shrinks with the interval, so many quick reports cannot add it up into a full watch.
+      const slack = first.length > 0 ? FIRST_REPORT_SECONDS : Math.min(PROGRESS_SLACK_SECONDS, Math.floor(elapsed / 2));
+      const watched = Math.min(duration, cur!.watchedSeconds + Math.min(dto.secondsWatched, elapsed + slack));
       const done = cur!.completedAt ?? (duration > 0 && watched >= duration * this.env.VIDEO_COMPLETE_RATIO ? new Date() : null);
       await tx
         .update(videoProgress)
@@ -315,8 +319,14 @@ export class CoursesService {
   /** Issues the certificate once (unique per user and course). The PDF is rendered when a renderer is configured. */
   async issueCertificate(userId: string, courseId: string) {
     const status = await this.certificateStatus(userId, courseId);
-    if (status.issued) return status.issued;
+    if (status.issued?.hasPdf) return status.issued;
+    // Issued earlier but the PDF failed (or there was no renderer then): try the PDF again.
+    if (status.issued) return this.renderPdf(status.issued.id);
     if (!status.eligible) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'NOT_ELIGIBLE', 'شرایط دریافت گواهی هنوز کامل نشده است', { status });
+    const [u] = await this.db.select({ first: users.firstName, last: users.lastName }).from(users).where(eq(users.id, userId));
+    if (!u?.first?.trim() || !u.last?.trim()) {
+      throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'PROFILE_NAME_REQUIRED', 'برای صدور گواهی ابتدا نام و نام خانوادگی را در حساب کاربری کامل کنید');
+    }
     const serial = `TB-${new Date().getFullYear()}-${randomBytes(5).toString('hex').toUpperCase()}`;
     const [row] = await this.db
       .insert(certificates)
@@ -324,16 +334,20 @@ export class CoursesService {
       .onConflictDoNothing()
       .returning();
     if (!row) return (await this.certificateStatus(userId, courseId)).issued!;
+    return this.renderPdf(row.id);
+  }
+
+  private async renderPdf(certificateId: string) {
     try {
-      await this.renderer.render(row.id);
+      await this.renderer.render(certificateId);
     } catch (e) {
-      // The certificate exists; the PDF can be rendered again later from the admin panel.
-      this.log.error(`certificate ${row.id} PDF failed: ${(e as Error).message}`);
+      // The certificate exists; asking for it again renders the PDF again.
+      this.log.error(`certificate ${certificateId} PDF failed: ${(e as Error).message}`);
     }
     const [after] = await this.db
       .select({ id: certificates.id, serial: certificates.serial, issuedAt: certificates.issuedAt, hasPdf: sql<boolean>`${certificates.pdfPath} IS NOT NULL` })
       .from(certificates)
-      .where(eq(certificates.id, row.id));
+      .where(eq(certificates.id, certificateId));
     return after!;
   }
 

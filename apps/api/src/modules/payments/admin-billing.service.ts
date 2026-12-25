@@ -5,6 +5,7 @@ import { sanitizePlain } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { discountCodes, discountRedemptions, payments, planPrices, subscriptionPeriods, subscriptionPlans, users } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
+import { lockUserAccess, nextPeriodStart } from '../billing/access-lock.js';
 import type { DiscountInput } from './payments.schemas.js';
 
 type Actor = { userId: string; ip: string | null };
@@ -171,16 +172,22 @@ export class AdminBillingService {
     }));
   }
 
-  /** Manual access grant (support case, compensation). Audited, with a required note. */
+  /**
+   * Manual access grant (support case, compensation). Added after the user's current access
+   * ends, so an active subscriber really gains the days. Audited, with a required note.
+   */
   async grant(userId: string, days: number, note: string, actor: Actor) {
     const [u] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, userId));
     if (!u) throw new ApiError(HttpStatus.NOT_FOUND, 'USER_NOT_FOUND', 'کاربر پیدا نشد');
-    const startsAt = new Date();
-    const [row] = await this.db
-      .insert(subscriptionPeriods)
-      .values({ userId, source: 'admin_grant', startsAt, endsAt: new Date(startsAt.getTime() + days * 86_400_000), note: sanitizePlain(note) })
-      .returning();
-    await this.audit.log({ ...this.who(actor), action: 'access.grant', entityType: 'user', entityId: userId, after: row });
-    return row!;
+    return this.db.transaction(async (tx) => {
+      await lockUserAccess(tx, userId);
+      const startsAt = await nextPeriodStart(tx, userId, new Date());
+      const [row] = await tx
+        .insert(subscriptionPeriods)
+        .values({ userId, source: 'admin_grant', startsAt, endsAt: new Date(startsAt.getTime() + days * 86_400_000), note: sanitizePlain(note) })
+        .returning();
+      await this.audit.log({ ...this.who(actor), action: 'access.grant', entityType: 'user', entityId: userId, after: row }, tx);
+      return row!;
+    });
   }
 }

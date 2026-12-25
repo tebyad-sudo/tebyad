@@ -1,3 +1,5 @@
+import { openAiUrl } from '../../common/openai-url.js';
+
 /**
  * OpenAI-compatible chat client (architecture row 7: no LangChain, provider
  * swappable). Works with any `/v1/chat/completions` server: the external provider
@@ -31,7 +33,7 @@ export class OpenAiCompatibleClient extends LlmClient {
   }
 
   async chat(messages: ChatMessage[], opts: { maxTokens?: number; temperature?: number } = {}): Promise<ChatResult> {
-    const res = await fetch(`${this.baseUrl.replace(/\/$/, '')}/v1/chat/completions`, {
+    const res = await fetch(openAiUrl(this.baseUrl, 'chat/completions'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}) },
       body: JSON.stringify({ model: this.model, messages, temperature: opts.temperature ?? 0.2, max_tokens: opts.maxTokens ?? 900 }),

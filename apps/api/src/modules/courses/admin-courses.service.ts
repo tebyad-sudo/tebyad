@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { asc, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
@@ -110,6 +111,15 @@ export class AdminCoursesService {
 
   /** Stores the uploaded file and queues HLS transcoding in the worker. */
   async addVideo(input: { chapterId: string; title: string; sortOrder: number }, file: { path: string; originalname: string }, actor: Actor) {
+    try {
+      return await this.storeVideo(input, file, actor);
+    } finally {
+      // Moved into storage on success; on any failure the temp file (up to 8 GB) must not stay.
+      await rm(file.path, { force: true });
+    }
+  }
+
+  private async storeVideo(input: { chapterId: string; title: string; sortOrder: number }, file: { path: string; originalname: string }, actor: Actor) {
     const [ch] = await this.db.select({ id: courseChapters.id }).from(courseChapters).where(eq(courseChapters.id, input.chapterId));
     if (!ch) throw new ApiError(HttpStatus.NOT_FOUND, 'CHAPTER_NOT_FOUND', 'فصل پیدا نشد');
     const ext = (file.originalname.split('.').pop() ?? 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';

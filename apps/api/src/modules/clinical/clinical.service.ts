@@ -125,7 +125,8 @@ export class ClinicalService {
   async getPublishedArticle(id: string) {
     const [a] = await this.db
       .update(clinicalArticles)
-      .set({ viewCount: sql`${clinicalArticles.viewCount} + 1` })
+      // Keep updated_at: a view is not a change, and the offline library downloads what changed.
+      .set({ viewCount: sql`${clinicalArticles.viewCount} + 1`, updatedAt: sql`${clinicalArticles.updatedAt}` })
       .where(and(eq(clinicalArticles.id, id), eq(clinicalArticles.status, 'published')))
       .returning({
         id: clinicalArticles.id,

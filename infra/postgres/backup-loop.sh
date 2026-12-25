@@ -7,12 +7,23 @@ if [ -z "${WALG_S3_PREFIX:-}${WALG_FILE_PREFIX:-}" ]; then echo "set WALG_S3_PRE
 BACKUP_HOUR="${BACKUP_HOUR:-23}"   # 23:00 UTC = 02:30 Tehran
 RETAIN="${WALG_RETAIN_FULL:-7}"
 
+# Each step only runs when the one before worked. (`set -e` does not help here: the shell
+# ignores it inside a function called as `backup || …`.) Old backups are only deleted after
+# a new one was stored.
 backup() {
   echo "$(date -u +%FT%TZ) backup-push start"
-  wal-g backup-push "${PGDATA:-/var/lib/postgresql/data}"
-  wal-g delete retain FULL "$RETAIN" --confirm
-  wal-g backup-list
-  echo "$(date -u +%FT%TZ) backup-push done"
+  wal-g backup-push "${PGDATA:-/var/lib/postgresql/data}" &&
+    wal-g delete retain FULL "$RETAIN" --confirm &&
+    wal-g backup-list &&
+    echo "$(date -u +%FT%TZ) backup-push done" &&
+    heartbeat
+}
+
+# Uptime Kuma "push" monitor: called only after a good backup, so it alerts both when a
+# backup fails and when this container is not running at all.
+heartbeat() {
+  [ -z "${BACKUP_HEARTBEAT_URL:-}" ] && return 0
+  curl -fsS -m 20 -o /dev/null "$BACKUP_HEARTBEAT_URL" || echo "$(date -u +%FT%TZ) heartbeat failed (the backup itself is fine)" >&2
 }
 
 # One backup right away when the backups are empty, so PITR works from day one.

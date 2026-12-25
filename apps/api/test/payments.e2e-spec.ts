@@ -123,8 +123,10 @@ describe('payments (e2e)', () => {
       .send({ purpose: 'subscription', planId, discountCode: code.toLowerCase() })
       .expect(201);
     expect(a.body).toMatchObject({ discountRial: '500000', payableRial: '1500000' });
-    const again = await http().post('/api/payments/checkout').set(bearer(u1)).set('Idempotency-Key', key()).send({ purpose: 'subscription', planId, discountCode: code }).expect(400);
-    expect(again.body.code).toBe('DISCOUNT_ALREADY_USED');
+    // An unfinished checkout does not block the user's own code: the new try replaces it.
+    const again = await http().post('/api/payments/checkout').set(bearer(u1)).set('Idempotency-Key', key()).send({ purpose: 'subscription', planId, discountCode: code }).expect(201);
+    expect((await http().get(`/api/payments/${a.body.paymentId}`).set(bearer(u1)).expect(200)).body.status).toBe('cancelled');
+    expect(again.body.payableRial).toBe('1500000');
 
     const u2 = (await login(app, fakeMobile())).body.token as string;
     await http().post('/api/payments/checkout').set(bearer(u2)).set('Idempotency-Key', key()).send({ purpose: 'subscription', planId, discountCode: code }).expect(201);

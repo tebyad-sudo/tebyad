@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { type CardSchedule, type LearningStep, newCardSchedule, scheduleCard, type Sm2Grade, UI_GRADES } from "@tebyad/shared";
+import type { Profile } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { enqueueReview, flushReviews, startOutboxSync } from "@/lib/review-outbox";
 import { useApi } from "@/lib/use-api";
@@ -59,11 +60,14 @@ export function StudySession({ deckId }: { deckId?: string }) {
   /** Time of the last grade (render stays pure; unseen cards have dueAt 0). */
   const [clock, setClock] = useState(0);
 
-  useEffect(() => startOutboxSync(), []);
+  const me = useApi<Profile>("/me");
+  const userId = me.data?.id;
+  useEffect(() => (userId ? startOutboxSync(userId) : undefined), [userId]);
   const items = queue ?? initial;
 
   if (session.error) return <ErrorCard error={session.error} />;
-  if (!items) return <Loading />;
+  if (me.error) return <ErrorCard error={me.error} />;
+  if (!items || !userId) return <Loading />;
 
   const index = pick(items, clock);
   const current = index >= 0 ? items[index]! : null;
@@ -71,8 +75,8 @@ export function StudySession({ deckId }: { deckId?: string }) {
   function grade(item: QueueItem, g: number) {
     const now = new Date();
     const next = scheduleCard(item.schedule ?? newCardSchedule(now), g as Sm2Grade, now, reviewSeed(item.card.id, now));
-    enqueueReview(item.card.id, g, now);
-    void flushReviews();
+    enqueueReview(userId!, item.card.id, g, now);
+    void flushReviews(userId!);
     const rest = items!.filter((q) => q !== item);
     if (next.dueAt.getTime() - now.getTime() <= SAME_SESSION_MS) rest.push({ card: item.card, schedule: next, dueAt: next.dueAt.getTime() });
     setQueue(rest);

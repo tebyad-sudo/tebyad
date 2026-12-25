@@ -120,6 +120,7 @@ services:
       PGDATA: /var/lib/postgresql/data
       BACKUP_HOUR: ${BACKUP_HOUR:-23}
       WALG_RETAIN_FULL: ${WALG_RETAIN_FULL:-7}
+      BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
     volumes:
       - db-data:/var/lib/postgresql/data:ro
     depends_on:

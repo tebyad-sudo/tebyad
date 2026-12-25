@@ -1,4 +1,5 @@
 import { Logger, type Provider } from '@nestjs/common';
+import { openAiUrl } from '../../common/openai-url.js';
 import { ENV, type Env } from '../../config/env.js';
 import { EMBEDDING_DIMENSIONS } from '../../db/schema/_common.js';
 
@@ -14,7 +15,7 @@ export class HttpEmbeddingProvider implements EmbeddingProvider {
   ) {}
 
   async embed(texts: string[], opts: { timeoutMs?: number } = {}): Promise<number[][]> {
-    const res = await fetch(`${this.baseUrl.replace(/\/$/, '')}/v1/embeddings`, {
+    const res = await fetch(openAiUrl(this.baseUrl, 'embeddings'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: this.model, input: texts }),

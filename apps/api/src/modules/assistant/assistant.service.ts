@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { ENV, type Env } from '../../config/env.js';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
@@ -57,8 +57,8 @@ export class AssistantService {
     private readonly settings: SettingsService,
   ) {}
 
-  private async usedToday(userId: string): Promise<number> {
-    const [r] = await this.db.execute<{ n: number }>(sql`
+  private async usedToday(userId: string, db: Pick<Db, 'execute'> = this.db): Promise<number> {
+    const [r] = await db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM assistant_queries
       WHERE user_id = ${userId} AND status <> 'error'
         AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tehran') AT TIME ZONE 'Asia/Tehran')
@@ -91,24 +91,52 @@ export class AssistantService {
     const limit = await this.dailyLimit(access.active);
     if (limit === 0) throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'SUBSCRIPTION_REQUIRED', 'برای استفاده از دستیار هوشمند اشتراک فعال لازم است');
     if (!u?.completed) throw new ApiError(HttpStatus.FORBIDDEN, 'PROFILE_REQUIRED', 'برای استفاده از دستیار هوشمند ابتدا پروفایل خود را کامل کنید');
-    if ((await this.usedToday(userId)) >= limit) {
-      if (!access.active) throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'ASSISTANT_FREE_LIMIT', 'پرسش رایگان امروز را استفاده کرده‌اید؛ با اشتراک تا ۲۰ پرسش در روز دارید');
-      throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'ASSISTANT_DAILY_LIMIT', 'سقف پرسش امروز شما پر شده است. فردا دوباره امتحان کنید');
-    }
 
     const redacted = redactPersonalData(question, [u.firstName, u.lastName]);
     const started = Date.now();
-    const { passages } = await this.clinical.retrievePassages(redacted, { limit: this.env.ASSISTANT_MAX_PASSAGES, categoryId });
-    const save = async (row: Partial<typeof assistantQueries.$inferInsert> & { status: (typeof assistantQueries.$inferInsert)['status'] }) => {
-      const [saved] = await this.db
-        .insert(assistantQueries)
-        .values({ userId, questionRedacted: redacted, latencyMs: Date.now() - started, ...row })
-        .returning({ id: assistantQueries.id });
-      return saved!.id;
-    };
+    const id = await this.reserve(userId, redacted, limit, access.active);
+    const save = (row: Partial<typeof assistantQueries.$inferInsert> & { status: (typeof assistantQueries.$inferInsert)['status'] }) =>
+      this.db
+        .update(assistantQueries)
+        .set({ latencyMs: Date.now() - started, ...row })
+        .where(eq(assistantQueries.id, id));
+    try {
+      return await this.answer(id, redacted, categoryId, save);
+    } catch (err) {
+      // An unanswered question does not use up the quota.
+      await save({ status: 'error', model: this.llm.model });
+      throw err;
+    }
+  }
 
+  /**
+   * Takes one question of today's quota before the (slow) work starts, so parallel requests
+   * cannot all pass the check. The row is `answered` without an answer until it is finished.
+   */
+  private async reserve(userId: string, redacted: string, limit: number, active: boolean): Promise<string> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`assistant:${userId}`}, 0))`);
+      if ((await this.usedToday(userId, tx)) >= limit) {
+        if (!active) {
+          const n = (await this.dailyLimit(true)).toLocaleString('fa-IR');
+          throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'ASSISTANT_FREE_LIMIT', `پرسش رایگان امروز را استفاده کرده‌اید؛ با اشتراک تا ${n} پرسش در روز دارید`);
+        }
+        throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'ASSISTANT_DAILY_LIMIT', 'سقف پرسش امروز شما پر شده است. فردا دوباره امتحان کنید');
+      }
+      const [row] = await tx.insert(assistantQueries).values({ userId, questionRedacted: redacted, status: 'answered' }).returning({ id: assistantQueries.id });
+      return row!.id;
+    });
+  }
+
+  private async answer(
+    id: string,
+    redacted: string,
+    categoryId: string | undefined,
+    save: (row: Partial<typeof assistantQueries.$inferInsert> & { status: (typeof assistantQueries.$inferInsert)['status'] }) => Promise<unknown>,
+  ) {
+    const { passages } = await this.clinical.retrievePassages(redacted, { limit: this.env.ASSISTANT_MAX_PASSAGES, categoryId });
     if (passages.length === 0) {
-      const id = await save({ status: 'no_sources', answer: NO_ANSWER });
+      await save({ status: 'no_sources', answer: NO_ANSWER });
       return { id, answer: NO_ANSWER, grounded: false, sources: [], disclaimer: DISCLAIMER };
     }
 
@@ -119,10 +147,9 @@ export class AssistantService {
     ];
     let result;
     try {
-      result = await this.llm.chat(messages);
+      result = await this.llm!.chat(messages);
     } catch (err) {
       this.log.warn(`LLM call failed: ${String(err)}`);
-      await save({ status: 'error', model: this.llm.model });
       throw new ApiError(HttpStatus.BAD_GATEWAY, 'ASSISTANT_UNAVAILABLE', 'دستیار هوشمند موقتاً در دسترس نیست. کمی بعد دوباره امتحان کنید');
     }
 
@@ -130,7 +157,7 @@ export class AssistantService {
     const grounded = cited.length > 0 && !result.content.includes('پاسخ در منابع نیست');
     const answer = grounded ? result.content.trim() : NO_ANSWER;
     const sources = cited.map((n) => ({ n, articleId: passages[n - 1]!.articleId, title: passages[n - 1]!.title, heading: passages[n - 1]!.heading }));
-    const id = await save({
+    await save({
       status: grounded ? 'answered' : 'not_grounded',
       answer,
       citedChunkIds: grounded ? cited.map((n) => passages[n - 1]!.chunkId) : [],
@@ -155,7 +182,8 @@ export class AssistantService {
     return this.db
       .select({ id: assistantQueries.id, question: assistantQueries.questionRedacted, answer: assistantQueries.answer, status: assistantQueries.status, createdAt: assistantQueries.createdAt })
       .from(assistantQueries)
-      .where(eq(assistantQueries.userId, userId))
+      // A question still being answered (or cut off by a restart) has no answer yet.
+      .where(and(eq(assistantQueries.userId, userId), or(isNotNull(assistantQueries.answer), eq(assistantQueries.status, 'error'))))
       .orderBy(desc(assistantQueries.createdAt))
       .limit(20);
   }

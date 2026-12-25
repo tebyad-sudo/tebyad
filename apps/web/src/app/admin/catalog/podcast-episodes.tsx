@@ -15,16 +15,17 @@ export function PodcastEpisodes({ productId, episodes, reload }: { productId: st
 
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const formEl = e.currentTarget; // React clears currentTarget after the first await
     setError("");
     setBusy(true);
-    const form = new FormData(e.currentTarget);
+    const form = new FormData(formEl);
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0) form.delete("file");
     if (!form.get("audioUrl")) form.delete("audioUrl");
     form.set("isFreePreview", form.get("isFreePreview") ? "true" : "false");
     try {
       await upload(base, form);
-      e.currentTarget.reset();
+      formEl.reset();
       reload();
     } catch (err) {
       setError(toApiError(err).message);

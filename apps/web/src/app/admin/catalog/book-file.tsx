@@ -15,10 +15,11 @@ export function BookFile({ productId, book, reload }: { productId: string; book:
 
   async function send(e: FormEvent<HTMLFormElement>, path: string) {
     e.preventDefault();
+    const formEl = e.currentTarget; // React clears currentTarget after the first await
     setError("");
     try {
-      await upload(`${base}/${path}`, new FormData(e.currentTarget), "PUT");
-      e.currentTarget.reset();
+      await upload(`${base}/${path}`, new FormData(formEl), "PUT");
+      formEl.reset();
       reload();
     } catch (err) {
       setError(toApiError(err).message);

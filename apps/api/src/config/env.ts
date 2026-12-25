@@ -28,22 +28,25 @@ const envSchema = z.object({
   OTP_MAX_VERIFY_ATTEMPTS: z.coerce.number().int().positive().default(5),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().nonnegative().default(60),
   OTP_MAX_PER_HOUR: z.coerce.number().int().positive().default(5),
+  /** Code checks per minute per IP. Not too low: mobile operators put many users behind one IP. */
+  OTP_VERIFY_PER_IP_PER_MINUTE: z.coerce.number().int().positive().default(60),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /** DEC-011 */
   MAX_CONCURRENT_SESSIONS: z.coerce.number().int().positive().default(2),
   /** DEC-010 */
   TRIAL_DAYS: z.coerce.number().int().nonnegative().default(3),
+  /** Send the session cookie over HTTPS only. Empty = on when WEB_ORIGIN is https. */
   COOKIE_SECURE: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
+    .enum(['true', 'false', ''])
+    .default('')
+    .transform((v) => (v === '' ? undefined : v === 'true')),
   WEB_ORIGIN: z.string().default('http://localhost:3000'),
   /** OpenAI-compatible embedding server (bge-m3, 1024 dims). Empty = keyword search only. */
   EMBEDDING_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
   EMBEDDING_MODEL: z.string().default('bge-m3'),
   /**
    * AI assistant LLM (architecture rows 7 and 9, provider open: Q-032). Any OpenAI-compatible
-   * `/v1/chat/completions` server. Empty LLM_BASE_URL = assistant off (503 ASSISTANT_DISABLED).
+   * chat server, with or without `/v1` at the end (common/openai-url.ts). Empty LLM_BASE_URL = assistant off (503 ASSISTANT_DISABLED).
    */
   LLM_BASE_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
   LLM_API_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
@@ -126,7 +129,7 @@ const envSchema = z.object({
   GOTENBERG_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
 });
 
-export type Env = z.infer<typeof envSchema>;
+export type Env = Omit<z.infer<typeof envSchema>, 'COOKIE_SECURE'> & { COOKIE_SECURE: boolean };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = envSchema.safeParse(source);
@@ -146,7 +149,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (parsed.data.NODE_ENV === 'production' && !parsed.data.HLS_LINK_SECRET) {
     throw new Error('HLS_LINK_SECRET is required in production (shared with Nginx secure_link)');
   }
-  return parsed.data;
+  const https = parsed.data.WEB_ORIGIN.startsWith('https://');
+  if (parsed.data.NODE_ENV === 'production' && https && parsed.data.COOKIE_SECURE === false) {
+    throw new Error('COOKIE_SECURE must not be false in production when WEB_ORIGIN is https');
+  }
+  return { ...parsed.data, COOKIE_SECURE: parsed.data.COOKIE_SECURE ?? https };
 }
 
 export const ENV = Symbol('ENV');

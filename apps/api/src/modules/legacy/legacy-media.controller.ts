@@ -2,7 +2,7 @@ import { Controller, Get, HttpStatus, Module, Param, Res } from '@nestjs/common'
 import type { Response } from 'express';
 import { ApiError } from '../../common/errors.js';
 import { legacyMediaPath, legacyStorageKey } from '../../legacy/mapping.js';
-import { StorageProvider } from '../storage/storage.js';
+import { pipeStored, StorageProvider } from '../storage/storage.js';
 
 const MIME: Record<string, string> = {
   png: 'image/png',
@@ -11,15 +11,14 @@ const MIME: Record<string, string> = {
   gif: 'image/gif',
   webp: 'image/webp',
   svg: 'image/svg+xml',
-  pdf: 'application/pdf',
-  mp3: 'audio/mpeg',
-  m4a: 'audio/mp4',
 };
 
 /**
  * Files carried over from the previous server (card pictures, order images,
  * covers), copied into storage by `pnpm --filter api legacy:media`.
- * Logged-in users only. Videos are not served here: they are transcoded to HLS.
+ * Logged-in users only, pictures only: videos are transcoded to HLS, and books and audio
+ * are sold content, so they are served through their product (media/products) after an
+ * access check, never by a guessable old path.
  */
 @Controller('media/legacy')
 export class LegacyMediaController {
@@ -40,7 +39,7 @@ export class LegacyMediaController {
     // SVG can carry scripts: never render it as a page.
     if (ext === 'svg') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     res.setHeader('Cache-Control', 'private, max-age=86400');
-    obj.stream.pipe(res);
+    pipeStored(obj.stream, res);
   }
 }
 

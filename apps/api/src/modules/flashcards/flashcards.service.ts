@@ -2,9 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { type CardSchedule, type LearningStep, newCardSchedule, scheduleCard, type Sm2Grade } from '@tebyad/shared';
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
+import { sanitizePlain } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { flashcardDeckGroupItems, flashcardDeckGroups, flashcardDecks, flashcardDeskItems, flashcardReviewLogs, flashcardReviewStates, flashcards, products } from '../../db/schema/index.js';
+import { flashcardDeckGroupItems, flashcardDeckGroups, flashcardDecks, flashcardDeskItems, flashcardReviewLogs, flashcardReviewStates, flashcards, productEntitlements, products, subscriptionPeriods } from '../../db/schema/index.js';
 import { AccessService } from '../common-access.js';
+import { SettingsService } from '../settings/settings.service.js';
 import type { ReviewBatch } from './flashcards.schemas.js';
 
 /** A review may be stamped slightly in the future by a fast device clock. */
@@ -36,6 +38,7 @@ export class FlashcardsService {
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly access: AccessService,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -84,7 +87,8 @@ export class FlashcardsService {
     return rows.rows.map((r) => ({
       id: r.id,
       title: r.title,
-      description: r.description,
+      // The column is HTML (product page); the deck list shows one line of text.
+      description: r.description === null ? null : sanitizePlain(r.description),
       coverUrl: r.cover_path,
       cardCount: r.card_count,
       dueCount: r.due_count,
@@ -274,6 +278,10 @@ export class FlashcardsService {
    * Idempotent: a `clientReviewId` already stored is skipped.
    */
   async syncReviews(userId: string, batch: ReviewBatch) {
+    if (batch.userId && batch.userId !== userId) {
+      // Shared device: these were made in another account. The device keeps them for that account.
+      throw new ApiError(HttpStatus.CONFLICT, 'REVIEWS_OF_OTHER_ACCOUNT', 'این مرورها برای حساب دیگری است');
+    }
     const active = await this.access.isActive(userId);
     const cardIds = [...new Set(batch.reviews.map((r) => r.cardId))];
     return this.db.transaction(async (tx) => {
@@ -291,7 +299,9 @@ export class FlashcardsService {
         );
       const knownIds = new Set(known.map((k) => k.id));
       const now = Date.now();
-      const valid = batch.reviews.filter((r) => knownIds.has(r.cardId));
+      // Reviews made while the user still had access, uploaded after it ended (offline study).
+      const had = await this.accessWhenReviewed(tx, userId, cardIds.filter((id) => !knownIds.has(id)));
+      const valid = batch.reviews.filter((r) => knownIds.has(r.cardId) || had(r.cardId, new Date(r.reviewedAt)));
       const rejected = batch.reviews.length - valid.length;
 
       const inserted =
@@ -315,6 +325,30 @@ export class FlashcardsService {
       const states = touched.length > 0 ? await this.replay(tx, userId, touched) : [];
       return { accepted: inserted.length, duplicates: valid.length - inserted.length, rejected, states };
     });
+  }
+
+  /** For cards the user may not open now: could they at the time of the review? (period + grace, or owned then) */
+  private async accessWhenReviewed(tx: Parameters<Parameters<Db['transaction']>[0]>[0], userId: string, cardIds: string[]) {
+    if (cardIds.length === 0) return () => false;
+    const cards = await tx
+      .select({ id: flashcards.id, mode: products.accessMode, ownedFrom: productEntitlements.startsAt, ownedUntil: productEntitlements.endsAt })
+      .from(flashcards)
+      .innerJoin(products, eq(products.id, flashcards.deckId))
+      .leftJoin(productEntitlements, and(eq(productEntitlements.productId, products.id), eq(productEntitlements.userId, userId)))
+      .where(and(inArray(flashcards.id, cardIds), eq(products.isPublished, true)));
+    const periods = await tx
+      .select({ from: subscriptionPeriods.startsAt, to: subscriptionPeriods.endsAt })
+      .from(subscriptionPeriods)
+      .where(and(eq(subscriptionPeriods.userId, userId), isNull(subscriptionPeriods.revokedAt)));
+    const graceMs = (await this.settings.get()).expiryGraceHours * 3_600_000;
+    const byId = new Map(cards.map((c) => [c.id, c]));
+    return (cardId: string, at: Date): boolean => {
+      const c = byId.get(cardId);
+      if (!c) return false;
+      if (c.ownedFrom && c.ownedFrom <= at && c.ownedUntil && at < c.ownedUntil) return true;
+      const bySubscription = c.mode === 'subscription' || c.mode === 'subscription_or_purchase';
+      return bySubscription && periods.some((p) => p.from <= at && at.getTime() < p.to.getTime() + graceMs);
+    };
   }
 
   /** Rebuilds the schedule (learning steps + SM-2) of the given cards from their full log. */

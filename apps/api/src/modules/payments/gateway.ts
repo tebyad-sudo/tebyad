@@ -2,6 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 
 /**
+ * `final: true`  = the gateway clearly says there is no money for this payment.
+ * `final: false` = no clear answer (temporary error, our configuration, amount mismatch):
+ *                  the payment must stay open and be asked again, never be failed.
+ */
+export type GatewayAnswer = { ok: true; refId: string; raw: unknown } | { ok: false; final: boolean; reason: string; raw: unknown };
+
+/**
  * Payment gateway behind an interface (DEC-050). The chosen provider is Zarinpal
  * (DEC-063, `zarinpal.ts`); another adapter only implements these two calls and
  * nothing else in the app knows which provider is used.
@@ -16,9 +23,10 @@ export abstract class PaymentGateway {
     authority: string;
     redirectUrl: string;
   }>;
-  abstract verify(input: { authority: string; amountRial: bigint; query: Record<string, string> }): Promise<
-    { ok: true; refId: string; raw: unknown } | { ok: false; reason: string; raw: unknown }
-  >;
+  /** After the browser came back with `query`. */
+  abstract verify(input: { authority: string; amountRial: bigint; query: Record<string, string> }): Promise<GatewayAnswer>;
+  /** Same server-to-server question without a browser callback (closed tab, earlier timeout). */
+  abstract inquire(input: { authority: string; amountRial: bigint }): Promise<GatewayAnswer>;
 }
 
 /**
@@ -38,7 +46,12 @@ export class FakeGateway extends PaymentGateway {
   }
 
   async verify(input: { authority: string; amountRial: bigint; query: Record<string, string> }) {
-    if (input.query['status'] !== 'OK') return { ok: false as const, reason: 'cancelled_by_user', raw: input.query };
+    if (input.query['status'] !== 'OK') return { ok: false as const, final: true, reason: 'cancelled_by_user', raw: input.query };
     return { ok: true as const, refId: `REF-${input.authority.slice(5, 13)}`, raw: { amountRial: input.amountRial.toString() } };
+  }
+
+  /** The fake gateway only knows what the callback says, so without one nothing was paid. */
+  async inquire() {
+    return { ok: false as const, final: true, reason: 'fake_no_callback', raw: null };
   }
 }

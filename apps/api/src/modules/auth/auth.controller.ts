@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { ENV, type Env } from '../../config/env.js';
@@ -56,6 +57,8 @@ export class AuthController {
    */
   @Public()
   @Post('auth/otp/verify')
+  // Per IP, on top of the per-code attempt cap: stops trying codes of many mobiles from one place.
+  @Throttle({ default: { limit: () => Number(process.env.OTP_VERIFY_PER_IP_PER_MINUTE || 60), ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   async verifyOtp(
     @Body({ schema: verifyOtpSchema }) dto: VerifyOtpDto,
