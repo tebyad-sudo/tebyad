@@ -26,6 +26,18 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
   }
 
+  # Every other admin upload: books (200 MB), podcast episodes (300 MB), clinical audio and
+  # up to 20 Word files of 25 MB in one request. The API enforces the limit of each route.
+  location /api/admin/ {
+    client_max_body_size 520m;
+    proxy_request_buffering off;
+    proxy_read_timeout 600s;
+    proxy_pass http://api:4000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+
   # HLS playlists and segments straight from the storage volume (TASK-017), so
   # concurrent playback does not load the API. The link is checked here with the
   # same signature the API makes (apps/api/src/modules/courses/hls-link.ts):

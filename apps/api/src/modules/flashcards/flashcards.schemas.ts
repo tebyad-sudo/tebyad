@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const reviewBatchSchema = z.object({
+  /** Account the reviews were made in; refused when somebody else is logged in on the device now. */
+  userId: z.uuid().optional(),
   reviews: z
     .array(
       z.object({

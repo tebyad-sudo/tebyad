@@ -16,6 +16,15 @@ describe('redactPersonalData', () => {
     expect(redactPersonalData('آقای احمدی')).toBe('آقای [نام]');
   });
 
+  it('keeps clinical words after a title', () => {
+    expect(redactPersonalData('خانم باردار مبتلا به دیابت')).toBe('خانم باردار مبتلا به دیابت');
+    expect(redactPersonalData('آقای سالمند با درد قفسه سینه')).toBe('آقای سالمند با درد قفسه سینه');
+    expect(redactPersonalData('خانم رضایی باردار است')).toBe('خانم [نام] باردار است');
+    expect(redactPersonalData('خانم با دکتر احمدی آمد')).toBe('خانم با دکتر [نام]');
+    expect(redactPersonalData('خانم رضایی و آقای احمدی')).toBe('خانم [نام] و آقای [نام]');
+    expect(redactPersonalData('خانم رضایی با تب')).toBe('خانم [نام] با تب');
+  });
+
   it("removes the user's own names and keeps clinical numbers", () => {
     expect(redactPersonalData('من مریم هستم، دوز آموکسی‌سیلین 500 میلی‌گرم؟', ['مریم'])).toBe('من [نام] هستم، دوز آموکسی‌سیلین 500 میلی‌گرم؟');
     expect(redactPersonalData('فشار 140/90 و قند 126')).toBe('فشار 140/90 و قند 126');

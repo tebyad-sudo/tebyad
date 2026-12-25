@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { toEnglishDigits } from '@tebyad/shared';
-import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, like, or, sql, ne } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { adminMfa, legacyPurchases, legacyUsers, payments, sessions, supportTickets, userRoles, users } from '../../db/schema/index.js';
@@ -150,8 +150,13 @@ export class AdminUsersService {
         throw new ApiError(HttpStatus.BAD_REQUEST, 'CANNOT_DEMOTE_SELF', 'نمی‌توانید نقش مدیر کل را از خودتان بگیرید');
       }
       if (losingSuper) {
-        const [{ n }] = (await tx.select({ n: count() }).from(userRoles).where(eq(userRoles.role, 'super_admin'))) as [{ n: number }];
-        if (n <= 1) throw new ApiError(HttpStatus.BAD_REQUEST, 'LAST_SUPER_ADMIN', 'دست‌کم یک مدیر کل باید باقی بماند');
+        // Deactivated accounts cannot log in, so they do not count.
+        const [{ n }] = (await tx
+          .select({ n: count() })
+          .from(userRoles)
+          .innerJoin(users, eq(users.id, userRoles.userId))
+          .where(and(eq(userRoles.role, 'super_admin'), eq(users.status, 'active'), ne(users.id, userId)))) as [{ n: number }];
+        if (n === 0) throw new ApiError(HttpStatus.BAD_REQUEST, 'LAST_SUPER_ADMIN', 'دست‌کم یک مدیر کل باید باقی بماند');
       }
       await tx.delete(userRoles).where(eq(userRoles.userId, userId));
       if (next.length) await tx.insert(userRoles).values(next.map((role) => ({ userId, role, grantedBy: actorId })));

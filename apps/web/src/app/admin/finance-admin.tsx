@@ -1,21 +1,27 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { toEnglishDigits } from "@tebyad/shared";
 import { formatDateTime, formatNumber, formatTomanFromRial } from "@/lib/format";
 import { toApiError, useApi } from "@/lib/use-api";
 import { Button, Card, Input } from "@/components/ui";
 import { DiscountAdmin } from "./discount-admin";
 
-interface PlanRow { id: string; code: string; title: string; durationDays: number; isActive: boolean; priceRial: string | null }
+interface PlanRow { id: string; code: string; title: string; durationDays: number; isActive: boolean; sortOrder: number; priceRial: string | null }
 interface PaymentRow { id: string; mobile: string; purpose: string; status: string; amountRial: string; discountRial: string; createdAt: string }
 interface Reconcile { ok: boolean; ledgerTotalRial: string; paidWithoutLedger: string[]; negativeWallets: string[]; overusedDiscounts: string[] }
 
 const PAY_STATUS: Record<string, string> = { paid: "موفق", pending: "در انتظار", failed: "ناموفق", cancelled: "منقضی" };
 
-/** Toman typed by the admin → Rial string for the API. */
-const tomanToRial = (t: string) => (BigInt(toEnglishDigits(t).replace(/[^\d]/g, "") || "0") * 10n).toString();
+const PURPOSE: Record<string, string> = { subscription: "اشتراک", product: "محصول", course: "محصول", wallet_topup: "شارژ کیف پول" };
+
+/** Toman typed by the admin → Rial string for the API. Anything but a positive number is refused, so a typo is never a free plan. */
+function tomanToRial(t: string): string {
+  const digits = toEnglishDigits(t).replace(/[\s,،٬]/g, "");
+  if (!/^\d+$/.test(digits) || BigInt(digits) === 0n) throw new ApiError(400, "PRICE_INVALID", "قیمت را فقط با عدد و بیشتر از صفر وارد کنید");
+  return (BigInt(digits) * 10n).toString();
+}
 
 export function FinanceAdmin() {
   const plans = useApi<PlanRow[]>("/admin/plans");
@@ -50,6 +56,14 @@ export function FinanceAdmin() {
     }, "قیمت تغییر کرد (قیمت قبلی در تاریخچه می‌ماند).");
   }
 
+  /** An inactive plan is not shown or sold; people who bought it keep their access. */
+  function toggle(p: PlanRow) {
+    void run(async () => {
+      await api(`/admin/plans/${p.id}`, { method: "PUT", json: { title: p.title, durationDays: p.durationDays, sortOrder: p.sortOrder, isActive: !p.isActive } });
+      plans.reload();
+    }, p.isActive ? "پلن غیرفعال شد و دیگر فروخته نمی‌شود." : "پلن فعال شد.");
+  }
+
   return (
     <div className="space-y-4">
       {msg && <p className="text-sm text-brand">{msg}</p>}
@@ -59,8 +73,12 @@ export function FinanceAdmin() {
           {plans.data?.map((p) => (
             <li key={p.id} className="flex items-center gap-2">
               {p.title} · {formatNumber(p.durationDays)} روز · {p.priceRial ? formatTomanFromRial(p.priceRial) : "بدون قیمت"}
+              {!p.isActive && <span className="rounded bg-muted/15 px-1.5 text-xs text-muted">غیرفعال</span>}
               <button className="ms-auto text-brand" onClick={() => changePrice(p)}>
                 تغییر قیمت
+              </button>
+              <button className={p.isActive ? "text-danger" : "text-brand"} onClick={() => toggle(p)}>
+                {p.isActive ? "غیرفعال کردن" : "فعال کردن"}
               </button>
             </li>
           ))}
@@ -95,7 +113,7 @@ export function FinanceAdmin() {
             {payments.data?.map((p) => (
               <tr key={p.id} className="border-t border-border">
                 <td className="py-1.5" dir="ltr">{p.mobile}</td>
-                <td>{p.purpose === "wallet_topup" ? "شارژ" : "اشتراک"}</td>
+                <td>{PURPOSE[p.purpose] ?? p.purpose}</td>
                 <td>{formatTomanFromRial((BigInt(p.amountRial) - BigInt(p.discountRial)).toString())}</td>
                 <td>{PAY_STATUS[p.status] ?? p.status}</td>
                 <td className="text-xs text-muted">{formatDateTime(p.createdAt)}</td>

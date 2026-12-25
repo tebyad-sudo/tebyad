@@ -58,6 +58,8 @@ export function AttemptPlayer({ id }: { id: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
+  /** After the exam: going through the answers instead of the report. */
+  const [reviewing, setReviewing] = useState(false);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const elapsedRef = useRef(0);
   const finished = Boolean(report ?? overview.data?.submittedAt);
@@ -117,7 +119,7 @@ export function AttemptPlayer({ id }: { id: string }) {
   const q = question.data;
   const choice = selected ?? q?.selectedOptionId ?? null;
 
-  if (shownReport && finished) {
+  if (shownReport && finished && !reviewing) {
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-bold">کارنامه آزمون</h1>
@@ -154,7 +156,7 @@ export function AttemptPlayer({ id }: { id: string }) {
           </table>
         </Card>
         <div className="flex gap-2">
-          <SecondaryButton onClick={() => { setReport(null); overview.reload(); go(0); }}>مرور پاسخ‌ها</SecondaryButton>
+          <SecondaryButton onClick={() => { setReviewing(true); overview.reload(); question.reload(); go(0); }}>مرور پاسخ‌ها</SecondaryButton>
           <Link href="/exams" className="rounded-xl border border-border px-4 py-2.5">بازگشت</Link>
         </div>
       </div>
@@ -171,7 +173,7 @@ export function AttemptPlayer({ id }: { id: string }) {
           {clock(limit ? Math.max(0, limit - seconds) : seconds)}
         </span>
         {!finished && <Button onClick={() => void submit()}>پایان آزمون</Button>}
-        {finished && <SecondaryButton onClick={() => setReport(overview.data!.report)}>کارنامه</SecondaryButton>}
+        {finished && <SecondaryButton onClick={() => setReviewing(false)}>کارنامه</SecondaryButton>}
       </div>
       <ErrorText>{error}</ErrorText>
       {!q ? (

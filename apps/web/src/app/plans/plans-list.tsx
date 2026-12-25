@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, type Plan } from "@/lib/api";
 import { formatNumber, formatTomanFromRial } from "@/lib/format";
 import { newIdempotencyKey, toApiError, useApi } from "@/lib/use-api";
-import { Button, Card, ErrorText, Input, Loading } from "@/components/ui";
+import { Button, Card, ErrorCard, ErrorText, Input, Loading } from "@/components/ui";
 
 interface CheckoutResult { paymentId: string; status: string; redirectUrl: string | null; payableRial: string }
 
@@ -33,6 +33,7 @@ export function PlansList() {
     }
   }
 
+  if (plans.error) return <ErrorCard error={plans.error} />;
   if (!plans.data) return <Loading />;
   const balance = wallet.data ? BigInt(wallet.data.balanceRial) : null;
   return (

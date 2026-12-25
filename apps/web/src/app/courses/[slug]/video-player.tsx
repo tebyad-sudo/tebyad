@@ -28,6 +28,10 @@ export function VideoPlayer({ videoId, onProgress }: { videoId: string; onProgre
     let played = 0;
     let lastTime = 0;
     let cancelled = false;
+    let loading = false;
+    let wantsPlay = false;
+    let expiresAt = 0;
+    let renewedAt = 0;
 
     const onTime = () => {
       const t = video.currentTime;
@@ -51,29 +55,82 @@ export function VideoPlayer({ videoId, onProgress }: { videoId: string; onProgre
 
     const move = setInterval(() => setMark((m) => (m ? { ...m, top: 10 + Math.random() * 70, left: 5 + Math.random() * 70 } : m)), 7000);
 
-    (async () => {
+    /** Asks for a link and starts at `at` (null = where the user left off last time). */
+    const load = async (at: number | null, play: boolean) => {
+      loading = true;
       try {
         const pb = await api<Playback>(`/videos/${videoId}/playback`, { method: "POST" });
         if (cancelled) return;
-        setMark({ text: pb.watermark, top: 20, left: 20 });
-        lastTime = pb.resumeAtSeconds;
+        const start = at ?? pb.resumeAtSeconds;
+        expiresAt = new Date(pb.expiresAt).getTime();
+        setMark((m) => ({ top: 20, left: 20, ...m, text: pb.watermark }));
+        lastTime = start;
+        const ready = () => {
+          if (play) void video.play().catch(() => undefined);
+        };
         if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.addEventListener(
+            "loadedmetadata",
+            () => {
+              video.currentTime = start;
+              ready();
+            },
+            { once: true },
+          );
           video.src = pb.url;
         } else {
           const { default: HlsLib } = await import("hls.js");
+          if (cancelled) return;
           if (!HlsLib.isSupported()) {
             setError("مرورگر شما پخش این ویدیو را پشتیبانی نمی‌کند");
             return;
           }
-          hls = new HlsLib();
+          hls?.destroy();
+          hls = new HlsLib({ startPosition: start });
+          hls.on(HlsLib.Events.MANIFEST_PARSED, ready);
+          hls.on(HlsLib.Events.ERROR, (_e, data) => {
+            if (data.fatal) renew();
+          });
           hls.loadSource(pb.url);
           hls.attachMedia(video);
         }
-        video.currentTime = pb.resumeAtSeconds;
       } catch (e) {
-        setError(e instanceof Error ? e.message : "پخش ممکن نشد");
+        if (!cancelled) setError(e instanceof Error ? e.message : "پخش ممکن نشد");
+      } finally {
+        loading = false;
       }
-    })();
+    };
+
+    /**
+     * The link expires after a while (a long pause): get a new one and go on from the same
+     * second. A second failure soon after a renewal is a real error and is shown.
+     */
+    const renew = () => {
+      if (loading || cancelled) return;
+      if (Date.now() - renewedAt < 30_000) {
+        hls?.destroy();
+        hls = null;
+        setError("پخش ویدیو قطع شد. اینترنت خود را بررسی و صفحه را دوباره باز کنید");
+        return;
+      }
+      renewedAt = Date.now();
+      void load(video.currentTime || lastTime, wantsPlay);
+    };
+    const onPlay = () => {
+      wantsPlay = true;
+      if (expiresAt && Date.now() > expiresAt - 60_000) renew();
+    };
+    const onPause = () => {
+      // Stalling after an error is not the user pausing.
+      if (!video.error && !loading) wantsPlay = false;
+    };
+    const onError = () => {
+      if (!hls) renew();
+    };
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    video.addEventListener("error", onError);
+    void load(null, false);
 
     return () => {
       cancelled = true;
@@ -82,6 +139,9 @@ export function VideoPlayer({ videoId, onProgress }: { videoId: string; onProgre
       clearInterval(move);
       video.removeEventListener("timeupdate", onTime);
       video.removeEventListener("ended", report);
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("error", onError);
       hls?.destroy();
     };
   }, [videoId]);

@@ -91,7 +91,7 @@ export function CourseView({ slug }: { slug: string }) {
       <Card className="space-y-2">
         <h2 className="font-bold">گواهی دوره</h2>
         <p className="text-sm text-muted">
-          شرط: امتیاز کل آزمونک‌ها بیش از {formatNumber(cert.thresholdPercent)}٪ و تماشای کامل همه ویدیوها.
+          شرط: امتیاز کل آزمونک‌ها {formatNumber(cert.thresholdPercent)}٪ یا بیشتر و تماشای کامل همه ویدیوها.
         </p>
         <p className="text-sm">
           امتیاز شما: {formatNumber(cert.scorePercent)}٪ · ویدیوهای کامل‌شده: {formatNumber(cert.completedVideos)} از {formatNumber(cert.totalVideos)}
@@ -100,10 +100,14 @@ export function CourseView({ slug }: { slug: string }) {
         {cert.issued ? (
           <p className="text-sm">
             شماره گواهی: <span dir="ltr">{cert.issued.serial}</span>
-            {cert.issued.hasPdf && (
+            {cert.issued.hasPdf ? (
               <a href={`/api/certificates/${cert.issued.id}/pdf`} className="ms-3 text-brand">
                 دریافت PDF
               </a>
+            ) : (
+              <button type="button" className="ms-3 text-brand" onClick={() => void issue(c.id)}>
+                ساخت فایل PDF
+              </button>
             )}
           </p>
         ) : (

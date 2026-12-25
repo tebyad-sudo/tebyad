@@ -170,5 +170,16 @@ describe('hybrid search and AI assistant (e2e)', () => {
     await http().post('/api/assistant/ask').set(bearer(token)).send({ question: 'درمان هایپرتانسیون چیست؟' }).expect(200);
     const over = await http().post('/api/assistant/ask').set(bearer(token)).send({ question: 'تعریف هایپرتانسیون چیست؟' }).expect(402);
     expect(over.body.code).toBe('ASSISTANT_FREE_LIMIT');
+    expect(over.body.message).toContain('۳ پرسش'); // the subscriber limit in force, not a fixed number
+  });
+
+  // Own client IP: the per-IP request limit of this route must not answer instead of the quota.
+  it('parallel questions cannot pass the daily limit', async () => {
+    const res = await login(app, fakeMobile());
+    const token = res.body.token as string;
+    await http().patch('/api/me').set(bearer(token)).send({ firstName: 'مینا', lastName: 'نمونه', academicLevel: 'انترن', university: 'دانشگاه نمونه' }).expect(200);
+    const all = await Promise.all(Array.from({ length: 8 }, () => http().post('/api/assistant/ask').set('X-Forwarded-For', '203.0.113.8').set(bearer(token)).send({ question: 'تعریف هایپرتانسیون چیست؟' })));
+    expect(all.filter((r) => r.status === 200)).toHaveLength(3);
+    expect(all.filter((r) => r.body.code === 'ASSISTANT_DAILY_LIMIT')).toHaveLength(5);
   });
 });

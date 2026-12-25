@@ -26,6 +26,8 @@ export type LoginOutcome =
 const TICKET_TTL_MS = 5 * 60 * 1000;
 /** Avoid a DB write on every request: last_seen_at is refreshed at most this often. */
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
+/** Seen this long before the end of a period counts as "in the app when it ended" (DEC-076). */
+export const GRACE_SEEN_BEFORE_END_MS = 30 * 60 * 1000;
 
 /**
  * Server-side sessions with a hard cap of concurrent sessions per user
@@ -140,6 +142,10 @@ export class SessionService {
       .limit(1);
     if (!s || s.status !== 'active') return null;
     if (Date.now() - s.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
+      // Before last_seen_at is overwritten: was the user in the app when a period ended (DEC-076)?
+      await this.db.execute(sql`UPDATE subscription_periods SET in_use_at_end = true
+        WHERE user_id = ${s.userId} AND NOT in_use_at_end AND ends_at <= now()
+          AND ends_at >= ${s.lastSeenAt} AND ends_at <= ${new Date(s.lastSeenAt.getTime() + GRACE_SEEN_BEFORE_END_MS)}`);
       await this.db.update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, s.id));
       // Monthly activity for the loyalty tiers (one tiny upsert per touch, at most every 5 minutes).
       await this.db.execute(sql`INSERT INTO user_active_months (user_id, month)

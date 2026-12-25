@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 /** Rial amounts travel as decimal strings (bigint-safe). */
 export const rialString = z.string().regex(/^\d{1,15}$/, 'مبلغ نامعتبر است');
+/** A price somebody pays: zero is a typing mistake (a free offer is a 100% discount code). */
+const positiveRial = rialString.refine((v) => BigInt(v) > 0n, 'قیمت باید بیشتر از صفر باشد');
 
 export const checkoutSchema = z.discriminatedUnion('purpose', [
   z.object({
@@ -39,12 +41,12 @@ export const planCreateSchema = z.object({
   code: z.string().regex(/^[a-z0-9_-]{2,40}$/),
   title: z.string().trim().min(1).max(120),
   durationDays: z.number().int().min(1).max(3660),
-  priceRial: rialString,
+  priceRial: positiveRial,
   sortOrder: z.number().int().min(0).default(0),
   isActive: z.boolean().default(true),
 });
 export const planUpdateSchema = planCreateSchema.omit({ code: true, priceRial: true });
-export const priceSchema = z.object({ priceRial: rialString });
+export const priceSchema = z.object({ priceRial: positiveRial });
 
 export const discountSchema = z
   .object({

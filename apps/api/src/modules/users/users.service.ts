@@ -80,13 +80,12 @@ export class UsersService {
   /**
    * Access now, with the end of the continuous run of periods (a paid period
    * bought during the trial starts when the trial ends, so access is unbroken).
-   */
-  /**
-   * Access right now. PAY-02: when the last period ended less than
+   *
+   * PAY-02: when the last period ended less than
    * `expiryGraceHours` ago while the user was in the app (a session seen in the
    * 30 minutes before the end), access stays open until end + grace, flagged
-   * `grace: true` so the app can tell the user. Nothing is written: the grace
-   * follows from the period and the session, so it cannot be granted twice.
+   * `grace: true` so the app can tell the user. It follows from the period
+   * (in_use_at_end, set by SessionService) and cannot be granted twice.
    */
   async currentAccess(userId: string) {
     const now = new Date();
@@ -112,7 +111,9 @@ export class UsersService {
       SELECT p.source, p.ends_at FROM subscription_periods p
       WHERE p.user_id = ${userId} AND p.revoked_at IS NULL
         AND p.ends_at <= ${now} AND p.ends_at > ${new Date(now.getTime() - graceMs)}
-        AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = p.user_id AND s.last_seen_at >= p.ends_at - interval '30 minutes')
+        AND (p.in_use_at_end OR EXISTS (
+          -- not overwritten yet: the last touch was just before the end
+          SELECT 1 FROM sessions s WHERE s.user_id = p.user_id AND s.last_seen_at BETWEEN p.ends_at - interval '30 minutes' AND p.ends_at))
       ORDER BY p.ends_at DESC LIMIT 1`);
     const last = rows.rows[0];
     if (!last) return none;

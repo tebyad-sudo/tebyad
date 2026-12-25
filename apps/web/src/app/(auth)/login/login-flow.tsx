@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { normalizeIranMobile } from "@tebyad/shared";
 import { api, ApiError, notifyAuthChanged, type SessionView, type VerifyResult } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { Button, Card, ErrorText, Input, SecondaryButton } from "@/components/ui";
 
 type Step =
@@ -23,6 +23,14 @@ export function LoginFlow() {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  /** Seconds until another code may be asked for (the server enforces it too). */
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -46,11 +54,20 @@ export function LoginFlow() {
     e.preventDefault();
     const mobile = normalizeIranMobile(mobileInput);
     if (!mobile) return setError("شماره موبایل معتبر نیست");
-    void run(async () => {
-      await api("/auth/otp/request", { method: "POST", json: { mobile } });
-      setStep({ name: "code", mobile });
-    });
+    void run(() => sendCode(mobile));
   };
+
+  async function sendCode(mobile: string) {
+    try {
+      const r = await api<{ resendInSeconds: number }>("/auth/otp/request", { method: "POST", json: { mobile } });
+      setWait(r.resendInSeconds);
+      setCode("");
+      setStep({ name: "code", mobile });
+    } catch (e) {
+      if (e instanceof ApiError && typeof e.body.retryAfterSeconds === "number") setWait(e.body.retryAfterSeconds);
+      throw e;
+    }
+  }
 
   const submitCode = (e: FormEvent) => {
     e.preventDefault();
@@ -112,6 +129,9 @@ export function LoginFlow() {
           <Button type="submit" disabled={busy} className="w-full">
             ورود
           </Button>
+          <button type="button" className="w-full text-sm text-brand disabled:text-muted" disabled={busy || wait > 0} onClick={() => void run(() => sendCode(step.mobile))}>
+            {wait > 0 ? `ارسال دوباره کد تا ${formatNumber(wait)} ثانیه دیگر` : "ارسال دوباره کد"}
+          </button>
           <button type="button" className="w-full text-sm text-muted" onClick={() => setStep({ name: "mobile" })}>
             تغییر شماره
           </button>

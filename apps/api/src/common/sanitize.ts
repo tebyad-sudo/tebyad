@@ -46,7 +46,18 @@ export function sanitizeRichHtml(html: string): string {
   return sanitizeHtml(html, OPTIONS).trim();
 }
 
-/** Plain text only (titles, option labels). */
+/**
+ * Plain text only (titles, option labels, ticket messages): tags are removed, and `<`, `>`
+ * and `&` stay as typed («pH < 7.35»). The result is TEXT, so the web app must render it as
+ * text; anything shown with dangerouslySetInnerHTML goes through sanitizeRichHtml instead.
+ */
 export function sanitizePlain(text: string): string {
-  return sanitizeHtml(text, { allowedTags: [], allowedAttributes: {} }).trim();
+  // A `<` that no `>` closes is a "less than" sign, not a tag; keep the parser from eating what follows.
+  const input = text.replace(/<(?![^<]*>)/g, '&lt;');
+  return sanitizeHtml(input, { allowedTags: [], allowedAttributes: {} })
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .trim();
 }

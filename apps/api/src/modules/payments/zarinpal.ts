@@ -21,6 +21,14 @@ interface ZarinpalResponse {
 }
 
 /**
+ * Verify codes that prove there is no money for this authority: -51 payment not successful,
+ * -53 other merchant's session, -54 invalid authority, -55 transaction not found.
+ * Everything else (-9…-19 our terminal or request, -50 amount mismatch, -52 unexpected error,
+ * unknown codes) is not proof, so the payment stays open and is asked again.
+ */
+const NO_MONEY_CODES = new Set([-51, -53, -54, -55]);
+
+/**
  * Zarinpal REST v4 (DEC-063). Amounts are sent in Rial (`currency: "IRR"`).
  *
  *   request  POST {api}/pg/v4/payment/request.json → data.code 100 + data.authority
@@ -82,7 +90,11 @@ export class ZarinpalGateway extends PaymentGateway {
 
   async verify(input: { authority: string; amountRial: bigint; query: Record<string, string> }) {
     const status = input.query['Status'] ?? input.query['status'];
-    if (status !== 'OK') return { ok: false as const, reason: 'cancelled_by_user', raw: { status } };
+    if (status !== 'OK') return { ok: false as const, final: true, reason: 'cancelled_by_user', raw: { status } };
+    return this.inquire(input);
+  }
+
+  async inquire(input: { authority: string; amountRial: bigint }) {
     const r = await this.post('/pg/v4/payment/verify.json', {
       merchant_id: this.cfg.merchantId,
       amount: Number(input.amountRial),
@@ -95,6 +107,6 @@ export class ZarinpalGateway extends PaymentGateway {
     }
     const code = d?.code ?? ZarinpalGateway.errorCode(r);
     this.logger.warn(`verify failed for ${input.authority.slice(0, 12)}…: code ${code ?? 'unknown'}`);
-    return { ok: false as const, reason: `zarinpal_${code ?? 'unknown'}`, raw: { code } };
+    return { ok: false as const, final: code !== undefined && NO_MONEY_CODES.has(code), reason: `zarinpal_${code ?? 'unknown'}`, raw: { code } };
   }
 }

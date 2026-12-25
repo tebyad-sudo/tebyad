@@ -6,6 +6,7 @@ import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { books, courses, flashcardDecks, podcastEpisodes, podcasts, productEntitlements, products } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
+import { lockUserAccess } from '../billing/access-lock.js';
 import { StorageProvider } from '../storage/storage.js';
 import { CatalogService } from './catalog.service.js';
 import type { EpisodeInput, ProductCreate, ProductUpdate } from './admin-catalog.schemas.js';
@@ -323,15 +324,25 @@ export class AdminCatalogService {
     return { deleted: true };
   }
 
-  /** Manual grant (support/promo). null days = permanent. */
+  /**
+   * Manual grant (support/promo). null days = permanent. What the user bought (or brought
+   * from the previous system) is never shortened and keeps its source; only an earlier
+   * manual grant is replaced.
+   */
   async grant(id: string, userId: string, days: number | null, actor: Actor) {
     await this.row(id);
-    const endsAt = days === null ? null : new Date(Date.now() + days * 86_400_000);
-    await this.db
-      .insert(productEntitlements)
-      .values({ productId: id, userId, source: 'admin_grant', endsAt })
-      .onConflictDoUpdate({ target: [productEntitlements.userId, productEntitlements.productId], set: { source: 'admin_grant', endsAt, updatedAt: new Date() } });
-    await this.audit.log({ ...this.who(actor), action: 'product.grant', entityType: 'product', entityId: id, after: { userId, endsAt } });
+    const granted = days === null ? null : new Date(Date.now() + days * 86_400_000);
+    const endsAt = await this.db.transaction(async (tx) => {
+      await lockUserAccess(tx, userId);
+      const owned = and(eq(productEntitlements.userId, userId), eq(productEntitlements.productId, id));
+      const [before] = await tx.select().from(productEntitlements).where(owned).for('update');
+      const keep = before && before.source !== 'admin_grant' && granted !== null && (before.endsAt === null || before.endsAt > granted);
+      const end = keep ? before.endsAt : granted;
+      if (before) await tx.update(productEntitlements).set({ endsAt: end, updatedAt: new Date() }).where(owned);
+      else await tx.insert(productEntitlements).values({ productId: id, userId, source: 'admin_grant', endsAt: end });
+      await this.audit.log({ ...this.who(actor), action: 'product.grant', entityType: 'product', entityId: id, before: before ?? null, after: { userId, endsAt: end } }, tx);
+      return end;
+    });
     return { granted: true, endsAt };
   }
 

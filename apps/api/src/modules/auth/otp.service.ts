@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { ENV, type Env } from '../../config/env.js';
 import { hmac, randomOtpCode, safeEqualHex } from '../../common/crypto.js';
 import { ApiError } from '../../common/errors.js';
@@ -63,18 +63,19 @@ export class OtpService {
       .limit(1);
 
     if (!otp) throw new ApiError(HttpStatus.BAD_REQUEST, 'OTP_EXPIRED', 'کد تأیید منقضی شده است. دوباره درخواست دهید');
-    if (otp.verifyAttempts >= this.env.OTP_MAX_VERIFY_ATTEMPTS) {
+    // Count the attempt before comparing, in one statement: parallel guesses each take one of
+    // the allowed attempts instead of all reading the same counter.
+    const counted = await this.db
+      .update(otpRequests)
+      .set({ verifyAttempts: sql`${otpRequests.verifyAttempts} + 1` })
+      .where(and(eq(otpRequests.id, otp.id), lt(otpRequests.verifyAttempts, this.env.OTP_MAX_VERIFY_ATTEMPTS)))
+      .returning({ id: otpRequests.id });
+    if (counted.length === 0) {
       throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'OTP_TOO_MANY_ATTEMPTS', 'تعداد تلاش‌ها بیش از حد مجاز است. کد جدید درخواست دهید');
     }
 
     const ok = safeEqualHex(otp.codeHash, hmac(this.env.AUTH_PEPPER, `${mobile}:${code}`));
-    if (!ok) {
-      await this.db
-        .update(otpRequests)
-        .set({ verifyAttempts: sql`${otpRequests.verifyAttempts} + 1` })
-        .where(eq(otpRequests.id, otp.id));
-      throw new ApiError(HttpStatus.BAD_REQUEST, 'OTP_INVALID', 'کد تأیید اشتباه است');
-    }
+    if (!ok) throw new ApiError(HttpStatus.BAD_REQUEST, 'OTP_INVALID', 'کد تأیید اشتباه است');
 
     // Consume atomically: a second concurrent verify with the same code loses.
     const consumed = await this.db

@@ -8,7 +8,7 @@ import { ApiError } from '../../common/errors.js';
 import { clientIp } from '../../common/request-info.js';
 import { type AuthContext, CurrentAuth, Public } from '../auth/auth.guard.js';
 import { Roles } from '../auth/roles.js';
-import { StorageProvider } from '../storage/storage.js';
+import { pipeStored, StorageProvider } from '../storage/storage.js';
 import { AdminCoursesService } from './admin-courses.service.js';
 import { chapterSchema, type CourseInput, courseSchema, enrollSchema, progressSchema, type QuizInput, quizSchema, quizSubmitSchema, videoMetaSchema } from './courses.schemas.js';
 import { CoursesService } from './courses.service.js';
@@ -69,7 +69,7 @@ export class CoursesController {
     if (!obj) throw new ApiError(HttpStatus.NOT_FOUND, 'CERTIFICATE_PDF_NOT_FOUND', 'فایل گواهی آماده نیست');
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="certificate.pdf"');
-    obj.stream.pipe(res);
+    pipeStored(obj.stream, res);
   }
 
   @Public()
@@ -99,7 +99,7 @@ export class CoursesController {
     res.setHeader('Content-Type', type);
     res.setHeader('Content-Length', String(obj.size));
     res.setHeader('Cache-Control', 'private, no-store');
-    obj.stream.pipe(res);
+    pipeStored(obj.stream, res);
   }
 }
 

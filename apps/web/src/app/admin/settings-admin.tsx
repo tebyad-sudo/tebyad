@@ -4,7 +4,7 @@ import { toEnglishDigits } from "@tebyad/shared";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { toApiError, useApi } from "@/lib/use-api";
-import { Button, Card, ErrorText, Input, Loading } from "@/components/ui";
+import { Button, Card, ErrorCard, ErrorText, Input, Loading } from "@/components/ui";
 
 interface Settings {
   trialDays: number;
@@ -24,6 +24,7 @@ export function SettingsAdmin() {
   const [legacyTrial, setLegacyTrial] = useState<boolean | null>(null);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  if (s.error) return <ErrorCard error={s.error} />;
   if (!s.data) return <Loading />;
   const v = form ?? {
     trialDays: String(s.data.trialDays),
@@ -40,13 +41,13 @@ export function SettingsAdmin() {
     try {
       await api("/admin/settings", {
         method: "PUT",
-        body: JSON.stringify({
+        json: {
           trialDays: Number(toEnglishDigits(v.trialDays || "0")),
           legacyUsersGetTrial: legacyTrial ?? s.data!.legacyUsersGetTrial,
           profileGiftRial: toRial(v.gift || "0"),
           walletTopupMinRial: toRial(v.min || "0"),
           walletTopupMaxRial: v.max?.trim() ? toRial(v.max) : null,
-        }),
+        },
       });
       setMsg("ذخیره شد");
       setForm(null);
@@ -114,6 +115,7 @@ export function RenewalSettingsAdmin() {
   const [form, setForm] = useState<Partial<Record<keyof FunnelSettings, string | boolean>>>({});
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  if (s.error) return <ErrorCard error={s.error} />;
   if (!s.data) return <Loading />;
   const val = (k: keyof FunnelSettings) => form[k] ?? (typeof s.data![k] === "boolean" ? s.data![k] : String(s.data![k]));
 
@@ -124,7 +126,7 @@ export function RenewalSettingsAdmin() {
     const body: Record<string, number | boolean> = {};
     for (const [k, v] of Object.entries(form)) body[k] = typeof v === "boolean" ? v : Number(toEnglishDigits(v || "0"));
     try {
-      await api("/admin/settings", { method: "PUT", body: JSON.stringify(body) });
+      await api("/admin/settings", { method: "PUT", json: body });
       setMsg("ذخیره شد");
       setForm({});
       s.reload();

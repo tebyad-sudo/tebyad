@@ -112,10 +112,11 @@ function EditorBody({ product, kind, onDone, reload }: { product: AdminProductDe
 
   async function sendImage(e: FormEvent<HTMLFormElement>, target: "cover" | "gallery") {
     e.preventDefault();
+    const formEl = e.currentTarget; // React clears currentTarget after the first await
     setError("");
     try {
-      await upload(`/admin/catalog/products/${product!.id}/${target}`, new FormData(e.currentTarget));
-      e.currentTarget.reset();
+      await upload(`/admin/catalog/products/${product!.id}/${target}`, new FormData(formEl));
+      formEl.reset();
       reload();
     } catch (err) {
       setError(toApiError(err).message);

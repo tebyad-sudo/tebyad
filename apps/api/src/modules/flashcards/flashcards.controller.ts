@@ -8,7 +8,7 @@ import { clientIp } from '../../common/request-info.js';
 import { type AuthContext, CurrentAuth } from '../auth/auth.guard.js';
 import { Roles } from '../auth/roles.js';
 import { AccessService } from '../common-access.js';
-import { StorageProvider } from '../storage/storage.js';
+import { pipeStored, StorageProvider } from '../storage/storage.js';
 import { AdminFlashcardsService, mediaKey } from './admin-flashcards.service.js';
 import {
   cardsPageQuerySchema,
@@ -119,7 +119,7 @@ export class FlashcardsController {
     res.setHeader('Content-Type', MIME[file.split('.').pop()!]!);
     res.setHeader('Content-Length', String(obj.size));
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-    obj.stream.pipe(res);
+    pipeStored(obj.stream, res);
   }
 }
 

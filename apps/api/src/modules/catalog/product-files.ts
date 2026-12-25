@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Response } from 'express';
 import { HttpStatus } from '@nestjs/common';
 import { ApiError } from '../../common/errors.js';
-import type { StorageProvider } from '../storage/storage.js';
+import { pipeStored, StorageProvider } from '../storage/storage.js';
 
 /**
  * Product files (DEC-066). Protected files live at `products/<id>/<hash>.<ext>`
@@ -91,5 +91,5 @@ export async function sendStored(
   } else {
     res.setHeader('Content-Length', String(size));
   }
-  obj.stream.pipe(res);
+  pipeStored(obj.stream, res);
 }
