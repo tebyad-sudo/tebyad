@@ -11,10 +11,11 @@ import { api, AUTH_CHANGED_EVENT, type Profile } from "@/lib/api";
  */
 const STEPS = [
   { anchor: null, title: "به طبیاد خوش آمدید", body: "در چند قدم کوتاه بخش‌های اصلی را نشانتان می‌دهیم. هر وقت خواستید می‌توانید رد شوید." },
-  { anchor: "clinical", title: "دستیار بالینی", body: "راهنمای تشخیص و درمان، دسته‌بندی‌شده و قابل جستجو، حتی بدون اینترنت." },
+  { anchor: "clinical", title: "دستیار بالینی", body: "صفحه اول طبیاد: اوردرها، داروها، تشخیص افتراقی، بیماری‌ها و ماشین‌حساب‌ها؛ قابل جستجو، حتی بدون اینترنت." },
   { anchor: "assistant", title: "دستیار هوشمند", body: "سؤال بالینی بپرسید؛ پاسخ فقط از منابع خود طبیاد و با ذکر منبع می‌آید." },
   { anchor: "exams", title: "آزمون", body: "آزمون‌های آزمایشی با کارنامه و مرور پاسخ‌ها." },
   { anchor: "flashcards", title: "فلش‌کارت", body: "مرور هوشمند با تکرار فاصله‌دار؛ آفلاین هم کار می‌کند." },
+  { anchor: "desk", title: "میز مطالعه", body: "دک‌هایی که الان می‌خوانید را این‌جا بگذارید تا همه را با هم و درهم مرور کنید." },
   { anchor: "library", title: "کتابخانه", body: "دوره‌های ویدیویی، کانال‌ها، پادکست‌ها و کتاب‌ها. بعضی رایگان‌اند، بعضی با اشتراک یا خرید جداگانه." },
   { anchor: "plans", title: "اشتراک", body: "با اشتراک، همه محتوای اشتراکی برایتان باز می‌شود." },
   { anchor: "account", title: "حساب کاربری", body: "پروفایل، کیف پول، خریدها و پشتیبانی این‌جاست." },
@@ -46,7 +47,8 @@ export function OnboardingTour() {
   const current = STEPS[step]!;
   useEffect(() => {
     if (!open) return;
-    const el = current.anchor ? document.querySelector<HTMLElement>(`[data-tour="${current.anchor}"]`) : null;
+    // Two navs carry the same anchors (phone bar, desktop sidebar): use the visible one.
+    const el = current.anchor ? ([...document.querySelectorAll<HTMLElement>(`[data-tour="${current.anchor}"]`)].find((e) => e.offsetParent !== null) ?? null) : null;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
     // Measure after layout settles (and after the scroll), outside the effect body.

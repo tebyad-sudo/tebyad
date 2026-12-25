@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/vazirmatn";
 import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
+import { AppNav } from "@/components/app-nav";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { ClientErrorReporter } from "@/components/error-reporter";
 import { OnboardingTour } from "@/components/onboarding-tour";
@@ -24,8 +25,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="fa" dir="rtl" className="h-full antialiased">
       <body className="flex min-h-full flex-col">
         <SiteHeader />
-        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">{children}</main>
-        <footer className="border-t border-border py-4 text-center text-xs text-muted">
+        <div className="mx-auto flex w-full max-w-6xl flex-1">
+          <AppNav />
+          <main className="mx-auto w-full min-w-0 max-w-3xl flex-1 px-4 py-6">{children}</main>
+        </div>
+        <footer className="border-t border-border pt-4 pb-24 text-center text-xs text-muted md:pb-4">
           محتوای طبیاد جایگزین تشخیص و تصمیم پزشک نیست.
           <nav className="mt-2 flex justify-center gap-4">
             <Link href="/support">پشتیبانی</Link>
