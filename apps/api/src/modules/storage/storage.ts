@@ -14,8 +14,13 @@ import { ENV, type Env } from '../../config/env.js';
  */
 export abstract class StorageProvider {
   abstract put(key: string, data: Uint8Array): Promise<void>;
-  /** null when the object does not exist. */
-  abstract open(key: string): Promise<{ stream: Readable; size: number } | null>;
+  /**
+   * null when the object does not exist. `range` (inclusive byte offsets, already
+   * clamped by the caller) streams only that part; `size` is always the full size.
+   */
+  abstract open(key: string, range?: { start: number; end: number }): Promise<{ stream: Readable; size: number } | null>;
+  /** Size in bytes, or null when the object does not exist. */
+  abstract size(key: string): Promise<number | null>;
   abstract removePrefix(prefix: string): Promise<void>;
   /** Moves a local temporary file into storage (large uploads never sit in memory). */
   abstract putFile(key: string, localPath: string): Promise<void>;
@@ -50,12 +55,17 @@ export class LocalDiskStorage extends StorageProvider {
     await writeFile(full, data);
   }
 
-  async open(key: string) {
+  async open(key: string, range?: { start: number; end: number }) {
     const full = this.path(key);
+    const size = await this.size(key);
+    if (size === null) return null;
+    return { stream: range ? createReadStream(full, { start: range.start, end: range.end }) : createReadStream(full), size };
+  }
+
+  async size(key: string): Promise<number | null> {
     try {
-      const s = await stat(full);
-      if (!s.isFile()) return null;
-      return { stream: createReadStream(full), size: s.size };
+      const s = await stat(this.path(key));
+      return s.isFile() ? s.size : null;
     } catch {
       return null;
     }

@@ -4,6 +4,8 @@ import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { products } from '../../db/schema/index.js';
 import { AccessService } from '../common-access.js';
+import { BooksService } from './books.service.js';
+import { PodcastsService } from './podcasts.service.js';
 import { effectivePriceRial, saleActive } from './pricing.js';
 
 export const PRODUCT_KINDS = ['course', 'channel', 'podcast', 'book', 'flashcard_deck'] as const;
@@ -57,6 +59,8 @@ export class CatalogService {
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly access: AccessService,
+    private readonly podcasts: PodcastsService,
+    private readonly books: BooksService,
   ) {}
 
   /** Drops cached listings; called by the catalog admin after every change. */
@@ -98,11 +102,18 @@ export class CatalogService {
     if (!p) throw new ApiError(HttpStatus.NOT_FOUND, 'PRODUCT_NOT_FOUND', 'محصول پیدا نشد');
     const access = await this.access.productAccess(userId, p.id);
     if (p.deletedAt && access.reason !== 'owned') throw new ApiError(HttpStatus.NOT_FOUND, 'PRODUCT_NOT_FOUND', 'محصول پیدا نشد');
+    const extra =
+      p.kind === 'podcast'
+        ? { podcast: await this.podcasts.detail(p.id, access.canUse) }
+        : p.kind === 'book'
+          ? { book: await this.books.detail(p.id, access.canUse) }
+          : {};
     return {
       ...productCard(p),
       description: p.description,
       gallery: p.gallery,
       access: { canUse: access.canUse, reason: access.reason, endsAt: access.endsAt?.toISOString() ?? null },
+      ...extra,
     };
   }
 

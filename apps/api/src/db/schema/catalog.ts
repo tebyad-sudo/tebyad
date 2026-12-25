@@ -83,3 +83,61 @@ export const productEntitlements = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.productId] }), index('product_entitlements_product_idx').on(t.productId)],
 );
+
+/**
+ * Files of a product are either uploaded (a storage key under products/<id>/) or
+ * an external https link the API redirects to after the access check (DEC-066).
+ */
+const oneSource = (key: unknown, url: unknown) => sql`NOT (${key} IS NOT NULL AND ${url} IS NOT NULL)`;
+
+export const podcasts = pgTable('podcasts', {
+  id: uuid('id')
+    .primaryKey()
+    .references(() => products.id),
+  /** Host or narrator shown on the page. */
+  host: text('host'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const podcastEpisodes = pgTable(
+  'podcast_episodes',
+  {
+    id: id(),
+    podcastId: uuid('podcast_id')
+      .notNull()
+      .references(() => podcasts.id),
+    title: text('title').notNull(),
+    descriptionHtml: text('description_html'),
+    durationSeconds: integer('duration_seconds'),
+    audioKey: text('audio_key'),
+    audioUrl: text('audio_url'),
+    /** Playable by every logged-in user, like the free sample episodes of courses. */
+    isFreePreview: boolean('is_free_preview').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(0),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('podcast_episodes_podcast_idx').on(t.podcastId, t.sortOrder), check('podcast_episodes_one_source', oneSource(t.audioKey, t.audioUrl))],
+);
+
+export const books = pgTable(
+  'books',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .references(() => products.id),
+    author: text('author'),
+    publisher: text('publisher'),
+    pages: integer('pages'),
+    fileKey: text('file_key'),
+    fileUrl: text('file_url'),
+    /** Sample pages anyone logged in may read (uploaded only). */
+    previewKey: text('preview_key'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check('books_one_source', oneSource(t.fileKey, t.fileUrl))],
+);

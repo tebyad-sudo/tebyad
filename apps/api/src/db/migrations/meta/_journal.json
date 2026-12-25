@@ -57,6 +57,13 @@
       "when": 1798204048146,
       "tag": "0007_product_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798204610053,
+      "tag": "0008_podcasts_books",
+      "breakpoints": true
     }
   ]
 }
