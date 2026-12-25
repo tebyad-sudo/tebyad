@@ -44,7 +44,7 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 | دوره، ویدیو، گواهی | `courses` | `app/courses`، `app/certificates` | `video-courses.md` | `courses` |
 | پشتیبانی و اعلان | `support`، `notifications` (`alertStaff`، `renewal-funnel.service.ts`) | `app/support` | `support-notifications.md` | `support`، `renewal` |
 | میز مطالعه، صندوق اعلان، گواهی‌ها، جستجوی بخش | `desk` (`section-search.ts`) | `app/desk`، `app/account/account-extras.tsx` | سند مرجع §7.2 | `analysis-gaps` |
-| تغییر شماره موبایل | `account/change-mobile.module.ts` | `app/account/account-extras.tsx` | `security.md` | `analysis-gaps` |
+| تغییر شماره موبایل، کد یکتا و بازیابی حساب | `account/change-mobile.module.ts`، `account/user-code.ts` | `app/account/account-extras.tsx` | `security.md` | `analysis-gaps` |
 | داشبورد شاخص‌ها | `kpi` (`kpi-extra.ts`: LTV، جدول‌ها، عملیات ادمین) | `app/admin/kpi-admin.tsx` | سند مرجع §8.2، `DEC-078` | `panel` |
 | ورود اکسل | `common/excel-rows.ts`، `exams/admin-exams.service.ts`، `flashcards/admin-flashcards.service.ts` | `app/admin/excel-import-admin.tsx` | `exams.md`، `flashcards.md` | `panel` |
 | ناوبری اصلی | — | `components/app-nav.tsx`، `components/site-header.tsx` | `DEC-077` | — |
@@ -112,9 +112,12 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 pnpm build:shared
 pnpm lint && pnpm typecheck && pnpm test
 sudo pg_ctlcluster 16 main start   # یا docker compose up -d db
-pnpm --filter api test:e2e          # حدود ۱۳۰ آزمون، ۱ تا ۲ دقیقه؛ ffmpeg لازم است
+pnpm --filter api test:e2e          # حدود ۱۴۰ آزمون، ۱ تا ۲ دقیقه؛ ffmpeg لازم است
 pnpm --filter web build
+node scripts/web-smoke.mjs          # تست مرورگری همه صفحه‌ها؛ پیش‌نیاز در test-matrix.md §۳
 ```
+
+کدام تست کدام بخش و کدام معیار پذیرش سند مرجع را پوشش می‌دهد: [`test-matrix.md`](test-matrix.md).
 
 CI (`.github/workflows/ci.yml`) همین‌ها را روی Postgres با pgvector اجرا می‌کند و یکسان بودن اسکیما و مهاجرت را بررسی می‌کند.
 

@@ -9,7 +9,7 @@ import { Suspense } from "react";
  * the middle and as the home page. Bottom bar on phones, a sidebar on the
  * right (start side in RTL) on wider screens.
  */
-const ITEMS = [
+export const ITEMS = [
   { href: "/flashcards", title: "فلش‌کارت", tour: "flashcards", icon: "M4 6h12v12H4zM8 3h12v12" },
   { href: "/exams", title: "آزمون", tour: "exams", icon: "M9 5h10M9 12h10M9 19h10M4 5l1 1 2-2M4 12l1 1 2-2M4 19l1 1 2-2" },
   { href: "/", title: "دستیار بالینی", tour: "clinical", icon: "M12 4v16M4 12h16", center: true },

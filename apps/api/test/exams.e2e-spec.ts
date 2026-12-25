@@ -88,6 +88,7 @@ describe('exams (e2e)', () => {
     expect(q0.body.correctOptionId).toBeNull();
     expect(q0.body.explanationHtml).toBeNull();
     expect(q0.body.percentCorrect).toBeNull();
+    expect(q0.body.source).toBe('authored'); // question header: number, source, topic, difficulty
     const [correct, wrong] = q0.body.options as { id: string }[];
 
     // Q1: correct, revealed

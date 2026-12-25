@@ -240,6 +240,7 @@ export class ExamsService implements OnModuleInit {
         explanationVideoUrl: questions.explanationVideoUrl,
         year: questions.year,
         difficulty: questions.difficulty,
+        source: questions.source,
         lessonTitle: lessons.title,
         topic: questions.topic,
         answeredCount: questionStats.answeredCount,
@@ -269,6 +270,8 @@ export class ExamsService implements OnModuleInit {
       stemHtml: q!.stemHtml,
       year: q!.year,
       difficulty: q!.difficulty,
+      /** Question header (reference spec §5.4): national exam question or authored. */
+      source: q!.source,
       lesson: q!.lessonTitle,
       topic: q!.topic,
       /** DEC-030: % of previous users who answered correctly, or null = not enough data. */
