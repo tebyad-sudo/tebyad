@@ -64,6 +64,13 @@
       "when": 1798204610053,
       "tag": "0008_podcasts_books",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798205115564,
+      "tag": "0009_discount_scope_attempts_onboarding",
+      "breakpoints": true
     }
   ]
 }

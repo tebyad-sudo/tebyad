@@ -35,6 +35,8 @@ export const quizSchema = z
     videoId: z.uuid().nullable().optional(),
     atSecond: z.number().int().min(0).nullable().optional(),
     title: z.string().trim().min(1).max(200),
+    /** Submissions allowed per user; null or missing = unlimited. */
+    maxAttempts: z.number().int().min(1).max(100).nullable().optional(),
     questions: z
       .array(
         z.object({

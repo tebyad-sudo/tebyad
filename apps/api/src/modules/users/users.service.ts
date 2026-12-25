@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { legacyUsers, subscriptionPeriods, userRoles, users } from '../../db/schema/index.js';
@@ -69,6 +69,8 @@ export class UsersService {
       academicLevel: u.academicLevel,
       university: u.university,
       profileCompleted: u.profileCompletedAt !== null,
+      /** false = show the first-run app tour (DEC-068). */
+      onboardingCompleted: u.onboardedAt !== null,
       access,
       /** Admin roles, so the web app can show the admin panel sections. Every admin API still checks roles itself. */
       roles: roles.map((r) => r.role),
@@ -126,5 +128,11 @@ export class UsersService {
       });
     }
     return this.getProfile(userId);
+  }
+
+  /** The user finished or skipped the app tour. Idempotent: keeps the first time. */
+  async completeOnboarding(userId: string) {
+    await this.db.update(users).set({ onboardedAt: sql`coalesce(${users.onboardedAt}, now())` }).where(eq(users.id, userId));
+    return { onboardingCompleted: true };
   }
 }

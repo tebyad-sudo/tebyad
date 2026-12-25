@@ -116,7 +116,7 @@ export function CourseView({ slug }: { slug: string }) {
   );
 }
 
-interface Quiz { id: string; title: string; questions: { id: string; stemHtml: string; options: string[] }[]; attempts: { score: number; maxScore: number }[] }
+interface Quiz { id: string; title: string; maxAttempts: number | null; questions: { id: string; stemHtml: string; options: string[] }[]; attempts: { score: number; maxScore: number }[] }
 interface QuizResult { score: number; maxScore: number; review: { correctIndex: number; correct: boolean }[] }
 
 function QuizPanel({ quizId, onDone }: { quizId: string; onDone: () => void }) {
@@ -140,6 +140,11 @@ function QuizPanel({ quizId, onDone }: { quizId: string; onDone: () => void }) {
   return (
     <Card className="space-y-3">
       <h2 className="font-bold">{q.title}</h2>
+      {q.maxAttempts !== null && (
+        <p className="text-sm text-muted">
+          دفعات مجاز: {formatNumber(q.maxAttempts)} · استفاده‌شده: {formatNumber(q.attempts.length + (result ? 1 : 0))}
+        </p>
+      )}
       {q.questions.map((qq, i) => (
         <fieldset key={qq.id} className="space-y-1">
           <legend>

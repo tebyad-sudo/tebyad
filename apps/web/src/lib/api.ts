@@ -38,6 +38,7 @@ export interface Profile {
   academicLevel: string | null;
   university: string | null;
   profileCompleted: boolean;
+  onboardingCompleted: boolean;
   access: { active: boolean; source: string | null; endsAt: string | null };
   roles: string[];
 }

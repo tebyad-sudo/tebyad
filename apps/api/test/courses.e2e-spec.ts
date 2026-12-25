@@ -154,4 +154,19 @@ describe('courses (e2e)', () => {
     expect(detail.body.chapters[0].videos[0].completed).toBe(true);
     expect(detail.body.chapters[0].quizzes[0].id).toBe(quizId);
   });
+
+  it('quiz attempt limit: the third submit of a 2-attempt quiz is refused; no limit = unlimited', async () => {
+    const limited = await http()
+      .post(`/api/admin/courses/${courseId}/quizzes`)
+      .set(bearer(admin))
+      .send({ chapterId, title: 'آزمونک محدود', maxAttempts: 2, questions: [{ stemHtml: '<p>س</p>', options: ['الف', 'ب'], correctIndex: 0 }] })
+      .expect(201);
+    expect(limited.body.maxAttempts).toBe(2);
+    const token = (await login(app, fakeMobile())).body.token as string; // trial covers the course
+    const submit = () => http().post(`/api/quizzes/${limited.body.id}/attempts`).set(bearer(token)).send({ answers: [1] });
+    await submit().expect(201);
+    await submit().expect(201);
+    expect((await submit().expect(409)).body.code).toBe('ATTEMPTS_EXHAUSTED');
+    for (let i = 0; i < 4; i++) await http().post(`/api/quizzes/${quizId}/attempts`).set(bearer(token)).send({ answers: [0, 2] }).expect(201);
+  });
 });

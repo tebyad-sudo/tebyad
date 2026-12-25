@@ -142,6 +142,7 @@ export class AdminCoursesService {
           atSecond: input.videoId ? (input.atSecond ?? null) : null,
           title: sanitizePlain(input.title),
           maxScore,
+          maxAttempts: input.maxAttempts ?? null,
         })
         .returning();
       await tx.insert(quizQuestions).values(

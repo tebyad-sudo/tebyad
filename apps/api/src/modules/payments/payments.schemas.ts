@@ -56,8 +56,13 @@ export const discountSchema = z
     validFrom: z.iso.datetime({ offset: true }).nullable().default(null),
     validTo: z.iso.datetime({ offset: true }).nullable().default(null),
     isActive: z.boolean().default(true),
+    /** all = any purchase; subscription = plans only; product = one product (productId). */
+    scope: z.enum(['all', 'subscription', 'product']).default('all'),
+    productId: z.uuid().nullable().default(null),
   })
-  .refine((d) => (d.percentOff === null) !== (d.amountOffRial === null), { message: 'یا درصد یا مبلغ ثابت', path: ['percentOff'] });
+  .refine((d) => (d.percentOff === null) !== (d.amountOffRial === null), { message: 'یا درصد یا مبلغ ثابت', path: ['percentOff'] })
+  .refine((d) => (d.scope === 'product') === (d.productId !== null), { message: 'برای کد مخصوص یک محصول، محصول را انتخاب کنید', path: ['productId'] })
+  .refine((d) => !d.validFrom || !d.validTo || new Date(d.validTo) > new Date(d.validFrom), { message: 'پایان اعتبار باید بعد از شروع آن باشد', path: ['validTo'] });
 export type DiscountInput = z.infer<typeof discountSchema>;
 
 export const grantSchema = z.object({ days: z.number().int().min(1).max(3660), note: z.string().trim().min(3).max(500) });

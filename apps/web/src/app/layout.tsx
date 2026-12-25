@@ -5,6 +5,7 @@ import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { ClientErrorReporter } from "@/components/error-reporter";
+import { OnboardingTour } from "@/components/onboarding-tour";
 
 export const metadata: Metadata = {
   title: { default: "طبیاد", template: "%s | طبیاد" },
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </footer>
         <ServiceWorkerRegister />
         <ClientErrorReporter />
+        <OnboardingTour />
       </body>
     </html>
   );

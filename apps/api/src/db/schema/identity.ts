@@ -42,6 +42,8 @@ export const users = pgTable(
     major: text('major'),
     /** Set when required profile fields are filled. Gates AI assistant (DEC-025) and profile gift (DEC-052). */
     profileCompletedAt: timestamp('profile_completed_at', { withTimezone: true }),
+    /** First-run app tour finished or skipped (DEC-068). */
+    onboardedAt: timestamp('onboarded_at', { withTimezone: true }),
     /** DEC-013: no hard delete, only deactivate. */
     status: userStatus('status').notNull().default('active'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),

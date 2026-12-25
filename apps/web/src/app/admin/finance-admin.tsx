@@ -6,9 +6,9 @@ import { toEnglishDigits } from "@tebyad/shared";
 import { formatDateTime, formatNumber, formatTomanFromRial } from "@/lib/format";
 import { toApiError, useApi } from "@/lib/use-api";
 import { Button, Card, Input } from "@/components/ui";
+import { DiscountAdmin } from "./discount-admin";
 
 interface PlanRow { id: string; code: string; title: string; durationDays: number; isActive: boolean; priceRial: string | null }
-interface Discount { id: string; code: string; percentOff: number | null; amountOffRial: string | null; maxUses: number | null; used: number; isActive: boolean }
 interface PaymentRow { id: string; mobile: string; purpose: string; status: string; amountRial: string; discountRial: string; createdAt: string }
 interface Reconcile { ok: boolean; ledgerTotalRial: string; paidWithoutLedger: string[]; negativeWallets: string[]; overusedDiscounts: string[] }
 
@@ -19,11 +19,9 @@ const tomanToRial = (t: string) => (BigInt(toEnglishDigits(t).replace(/[^\d]/g, 
 
 export function FinanceAdmin() {
   const plans = useApi<PlanRow[]>("/admin/plans");
-  const discounts = useApi<Discount[]>("/admin/discount-codes");
   const payments = useApi<PaymentRow[]>("/admin/payments?pageSize=20");
   const [msg, setMsg] = useState<string | null>(null);
   const [plan, setPlan] = useState({ code: "", title: "", durationDays: "30", price: "" });
-  const [disc, setDisc] = useState({ code: "", percent: "", maxUses: "" });
   const [rec, setRec] = useState<Reconcile | null>(null);
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -52,17 +50,6 @@ export function FinanceAdmin() {
     }, "قیمت تغییر کرد (قیمت قبلی در تاریخچه می‌ماند).");
   }
 
-  function createDiscount(e: FormEvent) {
-    e.preventDefault();
-    void run(async () => {
-      await api("/admin/discount-codes", {
-        method: "POST",
-        json: { code: disc.code, percentOff: Number(disc.percent), maxUses: disc.maxUses ? Number(disc.maxUses) : null },
-      });
-      discounts.reload();
-    }, "کد تخفیف ساخته شد.");
-  }
-
   return (
     <div className="space-y-4">
       {msg && <p className="text-sm text-brand">{msg}</p>}
@@ -87,23 +74,7 @@ export function FinanceAdmin() {
         </form>
       </Card>
 
-      <Card className="space-y-3">
-        <h2 className="font-bold">کدهای تخفیف</h2>
-        <ul className="space-y-1 text-sm">
-          {discounts.data?.map((d) => (
-            <li key={d.id} dir="auto">
-              <span dir="ltr">{d.code}</span> · {d.percentOff ? `${formatNumber(d.percentOff)}٪` : formatTomanFromRial(d.amountOffRial ?? "0")} · استفاده {formatNumber(d.used)}
-              {d.maxUses ? ` از ${formatNumber(d.maxUses)}` : ""}
-            </li>
-          ))}
-        </ul>
-        <form onSubmit={createDiscount} className="grid gap-2 sm:grid-cols-4 sm:items-end">
-          <Input label="کد" dir="ltr" value={disc.code} onChange={(e) => setDisc({ ...disc, code: e.target.value })} required />
-          <Input label="درصد" type="number" min={1} max={100} value={disc.percent} onChange={(e) => setDisc({ ...disc, percent: e.target.value })} required />
-          <Input label="حداکثر استفاده" type="number" min={1} value={disc.maxUses} onChange={(e) => setDisc({ ...disc, maxUses: e.target.value })} />
-          <Button type="submit">ساخت</Button>
-        </form>
-      </Card>
+      <DiscountAdmin />
 
       <Card className="space-y-2">
         <h2 className="font-bold">تطبیق مالی</h2>

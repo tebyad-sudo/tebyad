@@ -156,4 +156,29 @@ describe('payments (e2e)', () => {
       .expect(201);
     expect(g.body.source).toBe('admin_grant');
   });
+
+  it('discount scope: a subscription-only code is refused for a product, a product code only fits its product', async () => {
+    const db = app.get<Db>(DB);
+    const mk = async () =>
+      (
+        await db.execute<{ id: string }>(sql`INSERT INTO products (kind, slug, title, access_mode, price_rial, is_published)
+          VALUES ('book', ${'d-' + randomUUID().slice(0, 12)}, 'کتاب آزمایشی', 'purchase', 1000000, true) RETURNING id`)
+      ).rows[0]!.id;
+    const [book, other] = [await mk(), await mk()];
+    const subCode = `SUB${Date.now()}`;
+    const bookCode = `BOOK${Date.now()}`;
+    await http().post('/api/admin/discount-codes').set(bearer(finance)).send({ code: subCode, percentOff: 10, scope: 'subscription' }).expect(201);
+    await http().post('/api/admin/discount-codes').set(bearer(finance)).send({ code: `${bookCode}x`, percentOff: 10, scope: 'product' }).expect(400);
+    await http().post('/api/admin/discount-codes').set(bearer(finance)).send({ code: bookCode, percentOff: 50, scope: 'product', productId: book }).expect(201);
+
+    const user = (await login(app, fakeMobile())).body.token as string;
+    const buy = (productId: string, discountCode: string) =>
+      http().post('/api/payments/checkout').set(bearer(user)).set('Idempotency-Key', key()).send({ purpose: 'product', productId, discountCode });
+    expect((await buy(book, subCode).expect(400)).body.code).toBe('DISCOUNT_NOT_APPLICABLE');
+    expect((await buy(other, bookCode).expect(400)).body.code).toBe('DISCOUNT_NOT_APPLICABLE');
+    expect((await buy(book, bookCode).expect(201)).body).toMatchObject({ amountRial: '1000000', discountRial: '500000', payableRial: '500000' });
+    const sub = await http().post('/api/payments/checkout').set(bearer(user)).set('Idempotency-Key', key()).send({ purpose: 'subscription', planId, discountCode: bookCode });
+    expect(sub.status).toBe(400);
+    expect(sub.body.code).toBe('DISCOUNT_NOT_APPLICABLE');
+  });
 });

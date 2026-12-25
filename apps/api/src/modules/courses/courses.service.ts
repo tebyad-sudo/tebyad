@@ -240,10 +240,14 @@ export class CoursesService {
       .from(quizAttempts)
       .where(and(eq(quizAttempts.userId, userId), eq(quizAttempts.quizId, quizId)))
       .orderBy(asc(quizAttempts.submittedAt));
-    return { id: quiz.id, title: quiz.title, maxScore: quiz.maxScore, questions: qs, attempts };
+    return { id: quiz.id, title: quiz.title, maxScore: quiz.maxScore, maxAttempts: quiz.maxAttempts, questions: qs, attempts };
   }
 
-  /** Scores a quiz. Results never block watching (DEC-042); retakes are allowed. */
+  /**
+   * Scores a quiz. Results never block watching (DEC-042). Retakes are allowed up
+   * to the quiz's maxAttempts (null = unlimited); a per-user lock keeps two
+   * parallel submits from both slipping under the limit.
+   */
   async submitQuiz(userId: string, quizId: string, answers: (number | null)[]) {
     const quiz = await this.quizWithCourse(quizId);
     await this.requireAccess(userId, quiz.courseId);
@@ -256,7 +260,19 @@ export class CoursesService {
       return { questionId: q.id, selected: answers[i] ?? null, correctIndex: q.correctIndex, correct };
     });
     const maxScore = qs.reduce((s, q) => s + q.points, 0);
-    await this.db.insert(quizAttempts).values({ userId, quizId, score, maxScore, answers });
+    await this.db.transaction(async (tx) => {
+      if (quiz.maxAttempts !== null) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`quiz:${quizId}:${userId}`}))`);
+        const [used] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(quizAttempts)
+          .where(and(eq(quizAttempts.userId, userId), eq(quizAttempts.quizId, quizId)));
+        if (used!.n >= quiz.maxAttempts) {
+          throw new ApiError(HttpStatus.CONFLICT, 'ATTEMPTS_EXHAUSTED', 'تعداد دفعات مجاز این آزمونک تمام شده است', { maxAttempts: quiz.maxAttempts });
+        }
+      }
+      await tx.insert(quizAttempts).values({ userId, quizId, score, maxScore, answers });
+    });
     return { score, maxScore, review };
   }
 

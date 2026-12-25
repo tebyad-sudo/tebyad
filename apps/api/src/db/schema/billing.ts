@@ -77,6 +77,9 @@ export const subscriptionPeriods = pgTable(
   ],
 );
 
+/** What a code can be used for (DEC-067). `product` codes name one product. */
+export const discountScope = pgEnum('discount_scope', ['all', 'subscription', 'product']);
+
 export const discountCodes = pgTable(
   'discount_codes',
   {
@@ -89,6 +92,8 @@ export const discountCodes = pgTable(
     validFrom: timestamp('valid_from', { withTimezone: true }),
     validTo: timestamp('valid_to', { withTimezone: true }),
     isActive: boolean('is_active').notNull().default(true),
+    scope: discountScope('scope').notNull().default('all'),
+    productId: uuid('product_id').references(() => products.id),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -100,6 +105,7 @@ export const discountCodes = pgTable(
       sql`(${t.percentOff} IS NULL) <> (${t.amountOffRial} IS NULL)`,
     ),
     check('discount_percent_range', sql`${t.percentOff} IS NULL OR (${t.percentOff} BETWEEN 1 AND 100)`),
+    check('discount_scope_product', sql`(${t.scope} = 'product') = (${t.productId} IS NOT NULL)`),
   ],
 );
 

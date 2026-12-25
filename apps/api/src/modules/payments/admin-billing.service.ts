@@ -108,6 +108,8 @@ export class AdminBillingService {
       validFrom: input.validFrom ? new Date(input.validFrom) : null,
       validTo: input.validTo ? new Date(input.validTo) : null,
       isActive: input.isActive,
+      scope: input.scope,
+      productId: input.productId,
     };
   }
 

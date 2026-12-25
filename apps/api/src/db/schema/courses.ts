@@ -86,9 +86,12 @@ export const quizzes = pgTable(
     atSecond: integer('at_second'),
     title: text('title').notNull(),
     maxScore: integer('max_score').notNull(),
+    /** Submissions allowed per user; null = unlimited (DEC-070 default). */
+    maxAttempts: integer('max_attempts'),
     createdAt: createdAt(),
   },
   (t) => [
+    check('quiz_max_attempts', sql`${t.maxAttempts} IS NULL OR ${t.maxAttempts} > 0`),
     index('quizzes_course_idx').on(t.courseId),
     check('quiz_placement', sql`(${t.videoId} IS NOT NULL AND ${t.atSecond} IS NOT NULL) OR (${t.videoId} IS NULL AND ${t.chapterId} IS NOT NULL)`),
   ],

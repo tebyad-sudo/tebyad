@@ -8,25 +8,25 @@ export function SiteHeader() {
         <Link href="/" className="text-lg font-bold text-brand">
           طبیاد
         </Link>
-        <Link href="/clinical" className="text-sm text-muted hover:text-foreground">
+        <Link href="/clinical" data-tour="clinical" className="text-sm text-muted hover:text-foreground">
           دستیار بالینی
         </Link>
-        <Link href="/assistant" className="text-sm text-muted hover:text-foreground">
+        <Link href="/assistant" data-tour="assistant" className="text-sm text-muted hover:text-foreground">
           دستیار هوشمند
         </Link>
-        <Link href="/exams" className="text-sm text-muted hover:text-foreground">
+        <Link href="/exams" data-tour="exams" className="text-sm text-muted hover:text-foreground">
           آزمون
         </Link>
-        <Link href="/flashcards" className="text-sm text-muted hover:text-foreground">
+        <Link href="/flashcards" data-tour="flashcards" className="text-sm text-muted hover:text-foreground">
           فلش‌کارت
         </Link>
-        <Link href="/courses" className="text-sm text-muted hover:text-foreground">
-          دوره‌ها
+        <Link href="/library" data-tour="library" className="text-sm text-muted hover:text-foreground">
+          کتابخانه
         </Link>
-        <Link href="/plans" className="text-sm text-muted hover:text-foreground">
+        <Link href="/plans" data-tour="plans" className="text-sm text-muted hover:text-foreground">
           اشتراک
         </Link>
-        <div className="ms-auto">
+        <div className="ms-auto" data-tour="account">
           <AccountLink />
         </div>
       </nav>

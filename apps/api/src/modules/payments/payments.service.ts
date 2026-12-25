@@ -106,7 +106,9 @@ export class PaymentsService {
           ? { kind: 'product' as const, ...(await this.sellableProduct(tx, userId, dto.productId)) }
           : { kind: 'subscription' as const, ...(await this.currentPlanPrice(tx, dto.planId)) };
       const listRial = item.kind === 'product' ? item.priceRial : item.price.priceRial;
-      const discount = dto.discountCode ? await this.reserveDiscount(tx, userId, dto.discountCode) : null;
+      const discount = dto.discountCode
+        ? await this.reserveDiscount(tx, userId, dto.discountCode, item.kind === 'product' ? { kind: 'product', productId: item.productId } : { kind: 'subscription' })
+        : null;
       const discountRial = discount ? discountFor(listRial, discount) : 0n;
       const payable = listRial - discountRial;
       const via = payable === 0n ? 'none' : dto.useWallet ? 'wallet' : this.gateway.name;
@@ -325,8 +327,8 @@ export class PaymentsService {
     return { productId: prod.id, priceRial };
   }
 
-  /** Validates a code and locks it until the transaction ends. */
-  private async reserveDiscount(tx: Tx, userId: string, code: string) {
+  /** Validates a code for what is being bought and locks it until the transaction ends. */
+  private async reserveDiscount(tx: Tx, userId: string, code: string, target: { kind: 'subscription' } | { kind: 'product'; productId: string }) {
     const rows = await tx.execute<{ id: string }>(
       sql`SELECT id FROM ${discountCodes} WHERE upper(${discountCodes.code}) = upper(${code.trim()}) FOR UPDATE`,
     );
@@ -336,6 +338,11 @@ export class PaymentsService {
     const [d] = await tx.select().from(discountCodes).where(eq(discountCodes.id, id));
     const now = new Date();
     if (!d!.isActive || (d!.validFrom && d!.validFrom > now) || (d!.validTo && d!.validTo <= now)) throw invalid();
+    const fits =
+      d!.scope === 'all' ||
+      (d!.scope === 'subscription' && target.kind === 'subscription') ||
+      (d!.scope === 'product' && target.kind === 'product' && d!.productId === target.productId);
+    if (!fits) throw new ApiError(HttpStatus.BAD_REQUEST, 'DISCOUNT_NOT_APPLICABLE', 'این کد تخفیف برای این خرید نیست');
 
     const [uses] = await tx
       .select({

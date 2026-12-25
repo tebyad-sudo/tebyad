@@ -102,4 +102,13 @@ describe('Auth: OTP login and session limit (DEC-010, DEC-011, DEC-012)', () => 
     await request(app.getHttpServer()).get('/api/me').expect(401);
     await request(app.getHttpServer()).get('/api/health').expect(200);
   });
+
+  it('the app tour shows once: onboardingCompleted turns true after POST /me/onboarding', async () => {
+    const token = (await login(app, fakeMobile())).body.token as string;
+    const auth = { Authorization: `Bearer ${token}` };
+    expect((await request(app.getHttpServer()).get('/api/me').set(auth).expect(200)).body.onboardingCompleted).toBe(false);
+    await request(app.getHttpServer()).post('/api/me/onboarding').set(auth).expect(200);
+    await request(app.getHttpServer()).post('/api/me/onboarding').set(auth).expect(200);
+    expect((await request(app.getHttpServer()).get('/api/me').set(auth).expect(200)).body.onboardingCompleted).toBe(true);
+  });
 });
