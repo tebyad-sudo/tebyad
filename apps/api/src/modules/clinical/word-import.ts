@@ -3,11 +3,14 @@ import mammoth from 'mammoth';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { extractEquations, restoreEquations } from './omml.js';
 import type { ArticleSection } from './search-text.js';
+import { detectLayout } from './word-layout.js';
 
 export interface ParsedArticle {
   title: string;
   summary: string | null;
   sections: ArticleSection[];
+  /** Spelling variants for search («کلمات کلیدی»); not shown to readers. */
+  keywords: string[];
   warnings: string[];
 }
 
@@ -25,6 +28,8 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
  * - The first "Title" or Heading 1 paragraph is the article title (falls back to the file name).
  * - Every Heading 1/2 starts a new section; its text is the section heading.
  * - Text before the first section heading becomes the summary.
+ * - A file without Heading styles is read by its labels or bold titles (word-layout.ts);
+ *   if it has neither, the whole text becomes one section.
  * - Tables are kept (with merged cells); equations become MathML (omml.ts);
  *   pictures go to object storage through `saveImage` (data URIs without it).
  * - Output HTML is sanitized.
@@ -51,6 +56,8 @@ export async function parseWordArticle(buffer: Buffer, fileName: string, saveIma
   const result = await mammoth.convertToHtml(
     { buffer: input },
     {
+      // Empty paragraphs separate titles in files without Heading styles; removed below.
+      ignoreEmptyParagraphs: false,
       styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h3:fresh"],
       convertImage: mammoth.images.imgElement(async (image) => {
         const type = image.contentType.toLowerCase();
@@ -65,7 +72,7 @@ export async function parseWordArticle(buffer: Buffer, fileName: string, saveIma
     },
   );
   if (dropped > 0) warnings.push(`${dropped} تصویر با قالب EMF/WMF/SVG یا بزرگ‌تر از ۸ مگابایت حذف شد؛ آن را PNG/JPG کنید`);
-  warnings.push(...result.messages.filter((m) => m.type === 'warning').map((m) => m.message));
+  warnings.push(...result.messages.filter((m) => m.type === 'warning' && !/^Unrecognised (paragraph|run) style/.test(m.message)).map((m) => m.message));
   const html = restoreEquations(result.value.replace(/<img src=""[^>]*>/g, ''), maths);
   return splitHtmlIntoArticle(html, fileName, warnings);
 }
@@ -96,14 +103,32 @@ export function splitHtmlIntoArticle(html: string, fileName: string, warnings: s
     }
   }
 
-  for (const s of sections) s.html = sanitizeRichHtml(s.html);
+  const baseName = fileName.replace(/\.docx$/i, '');
+  let keywords: string[] = [];
+  if (sections.length === 0 && summaryHtml) {
+    const layout = detectLayout(summaryHtml);
+    if (layout) {
+      title ??= layout.title ? sanitizePlain(layout.title) : null;
+      sections.push(...layout.sections);
+      keywords = layout.keywords.map(sanitizePlain);
+    } else {
+      sections.push({ heading: 'توضیح', html: summaryHtml });
+      warnings.push('هیچ تیتری در فایل پیدا نشد؛ همه متن در یک بخش آمد');
+    }
+    summaryHtml = '';
+  }
+  // The file name is often the English name of the topic: useful for search when it is not the title.
+  if (title && /^[A-Za-z][^_]*$/.test(baseName) && !/^T(ebyad)?App/.test(baseName) && !title.includes(baseName)) keywords.push(baseName);
+  if (!title) warnings.push('عنوان در فایل پیدا نشد؛ نام فایل به‌جای آن آمد');
+
+  for (const s of sections) s.html = sanitizeRichHtml(s.html.replace(/<p>\s*<\/p>/g, ''));
   const summary = sanitizePlain(summaryHtml) || null;
-  if (sections.length === 0) warnings.push('هیچ تیتر استانداردی (Heading 1/2) در فایل پیدا نشد');
 
   return {
-    title: title ?? fileName.replace(/\.docx$/i, ''),
+    title: title ?? baseName,
     summary,
     sections: sections.filter((s) => s.html !== '' || s.heading !== ''),
+    keywords: [...new Set(keywords)],
     warnings,
   };
 }

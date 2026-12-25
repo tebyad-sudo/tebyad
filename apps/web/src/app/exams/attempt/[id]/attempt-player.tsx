@@ -22,6 +22,7 @@ interface Question {
   stemHtml: string;
   year: number | null;
   lesson: string | null;
+  topic: string | null;
   percentCorrect: number | null;
   options: { id: string; bodyHtml: string }[];
   selectedOptionId: string | null;
@@ -181,7 +182,7 @@ export function AttemptPlayer({ id }: { id: string }) {
       ) : (
         <Card className="space-y-4">
           <p className="text-xs text-muted">
-            {q.lesson ?? ""}
+            {[q.lesson, q.topic].filter(Boolean).join(" · ")}
             {q.year ? ` · ${formatNumber(q.year)}` : ""}
             {q.percentCorrect !== null ? ` · ${formatNumber(q.percentCorrect)}٪ کاربران درست پاسخ داده‌اند` : ""}
           </p>

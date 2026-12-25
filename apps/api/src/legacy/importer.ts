@@ -251,17 +251,16 @@ export class LegacyImporter {
         continue;
       }
       const summary = cleanText(o.Title_En) ? sanitizePlain(String(o.Title_En)) : null;
-      const search = buildSearchColumns(title, summary, sections);
       // Old keyword field (spelling variants users type) stays searchable but is not shown.
-      const keywords = cleanText(o.Keyword);
-      if (keywords) search.searchBody = `${search.searchBody} ${normalizePersian(keywords)}`;
+      const keywords = (cleanText(o.Keyword) ?? '').split(/[،,؛;\n]+/).map((k) => sanitizePlain(k).trim()).filter(Boolean);
+      const search = { keywords, ...buildSearchColumns(title, summary, sections, keywords) };
       const id = String(o._id);
       const existing = this.mapped('orders', id, 'clinical_article');
       let articleId: string;
       let version = 1;
       if (existing) {
         const [cur] = await this.db.select().from(s.clinicalArticles).where(eq(s.clinicalArticles.id, existing));
-        if (cur && JSON.stringify(cur.sections) === JSON.stringify(sections) && cur.title === title && cur.summary === summary) {
+        if (cur && JSON.stringify(cur.sections) === JSON.stringify(sections) && cur.title === title && cur.summary === summary && JSON.stringify(cur.keywords) === JSON.stringify(keywords)) {
           this.count('clinicalUnchanged');
           continue;
         }

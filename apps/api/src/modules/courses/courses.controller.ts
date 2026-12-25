@@ -1,5 +1,5 @@
 import { tmpdir } from 'node:os';
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import { diskStorage } from 'multer';
@@ -10,7 +10,21 @@ import { type AuthContext, CurrentAuth, Public } from '../auth/auth.guard.js';
 import { Roles } from '../auth/roles.js';
 import { pipeStored, StorageProvider } from '../storage/storage.js';
 import { AdminCoursesService } from './admin-courses.service.js';
-import { chapterSchema, type CourseInput, courseSchema, enrollSchema, progressSchema, type QuizInput, quizSchema, quizSubmitSchema, videoMetaSchema } from './courses.schemas.js';
+import {
+  type ChapterPatch,
+  chapterPatchSchema,
+  chapterSchema,
+  type CourseInput,
+  courseSchema,
+  enrollSchema,
+  progressSchema,
+  type QuizInput,
+  quizSchema,
+  quizSubmitSchema,
+  videoMetaSchema,
+  type VideoPatch,
+  videoPatchSchema,
+} from './courses.schemas.js';
 import { CoursesService } from './courses.service.js';
 import { KEY_URI, videoKeys } from './video-transcoder.js';
 
@@ -151,6 +165,34 @@ export class AdminCoursesController {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'INVALID_FILE', 'فقط فایل ویدیو پذیرفته می‌شود');
     }
     return this.svc.addVideo(dto, { path: file.path, originalname: file.originalname }, this.actor(auth, req));
+  }
+
+  /** Thumbnail of a video (jpg, png, webp, gif; up to 5 MB). */
+  @Post('videos/:id/poster')
+  @UseInterceptors(FileInterceptor('file', { storage: diskStorage({ destination: tmpdir() }), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  poster(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Param('id', { schema: z.uuid() }) id: string, @UploadedFile() file: Express.Multer.File | undefined) {
+    if (!file) throw new ApiError(HttpStatus.BAD_REQUEST, 'FILE_REQUIRED', 'فایل تصویر را انتخاب کنید');
+    return this.svc.setPoster(id, { path: file.path, originalname: file.originalname }, this.actor(auth, req));
+  }
+
+  @Patch('chapters/:id')
+  updateChapter(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Param('id', { schema: z.uuid() }) id: string, @Body({ schema: chapterPatchSchema }) dto: ChapterPatch) {
+    return this.svc.updateChapter(id, dto, this.actor(auth, req));
+  }
+
+  @Delete('chapters/:id')
+  deleteChapter(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Param('id', { schema: z.uuid() }) id: string) {
+    return this.svc.deleteChapter(id, this.actor(auth, req));
+  }
+
+  @Patch('videos/:id')
+  updateVideo(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Param('id', { schema: z.uuid() }) id: string, @Body({ schema: videoPatchSchema }) dto: VideoPatch) {
+    return this.svc.updateVideo(id, dto, this.actor(auth, req));
+  }
+
+  @Delete('videos/:id')
+  deleteVideo(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Param('id', { schema: z.uuid() }) id: string) {
+    return this.svc.deleteVideo(id, this.actor(auth, req));
   }
 
   @Post('videos/:id/transcode')

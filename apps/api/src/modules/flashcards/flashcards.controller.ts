@@ -123,7 +123,7 @@ export class FlashcardsController {
   }
 }
 
-const excelImportSchema = importBodySchema.extend({ dryRun: z.enum(['true', 'false']).default('false') });
+const excelImportSchema = importBodySchema.extend({ dryRun: z.enum(['true', 'false']).default('false'), skipInvalid: z.enum(['true', 'false']).default('false') });
 
 @Controller('admin/flashcards')
 @Roles('content_admin')
@@ -145,7 +145,7 @@ export class AdminFlashcardsController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
   importExcel(@CurrentAuth() auth: AuthContext, @Req() req: Request, @UploadedFile() file: Express.Multer.File | undefined, @Body({ schema: excelImportSchema }) dto: z.infer<typeof excelImportSchema>) {
     if (!file) throw new ApiError(HttpStatus.BAD_REQUEST, 'FILE_REQUIRED', 'فایل اکسل را انتخاب کنید');
-    return this.svc.importExcel(file.buffer, { deckId: dto.deckId, title: dto.title, dryRun: dto.dryRun === 'true' }, { userId: auth.userId, ip: clientIp(req) });
+    return this.svc.importExcel(file.buffer, { deckId: dto.deckId, title: dto.title, dryRun: dto.dryRun === 'true', skipInvalid: dto.skipInvalid === 'true' }, { userId: auth.userId, ip: clientIp(req) });
   }
 
   @Post('import')

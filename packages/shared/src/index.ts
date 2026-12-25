@@ -6,3 +6,5 @@ export * from './certificate.js';
 export * from './money.js';
 export * from './calculator.js';
 export * from './loyalty.js';
+export * from './folder-import.js';
+export * from './latin-blocks.js';

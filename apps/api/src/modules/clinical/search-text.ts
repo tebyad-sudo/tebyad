@@ -14,10 +14,10 @@ export function htmlToText(html: string): string {
     .replace(/&[a-z]+;/gi, ' ');
 }
 
-/** Builds the normalized search columns for an article (title + summary + every section). */
-export function buildSearchColumns(title: string, summary: string | null, sections: ArticleSection[]) {
+/** Builds the normalized search columns for an article (title + summary + every section + hidden keywords). */
+export function buildSearchColumns(title: string, summary: string | null, sections: ArticleSection[], keywords: string[] = []) {
   return {
     searchTitle: normalizePersian(title),
-    searchBody: normalizePersian([summary ?? '', ...sections.map((s) => `${s.heading} ${htmlToText(s.html)}`)].join(' ')),
+    searchBody: normalizePersian([summary ?? '', ...sections.map((s) => `${s.heading} ${htmlToText(s.html)}`), ...keywords].join(' ')),
   };
 }

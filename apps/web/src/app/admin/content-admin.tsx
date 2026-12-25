@@ -4,41 +4,71 @@ import { useState, type FormEvent } from "react";
 import { toEnglishDigits } from "@tebyad/shared";
 import { api, type CategoryNode } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
-import { toApiError, useApi } from "@/lib/use-api";
-import { Button, Card, ErrorText, Input, Select, Textarea } from "@/components/ui";
+import { useApi } from "@/lib/use-api";
+import { Button, Card, Input, Select, Textarea } from "@/components/ui";
 import { upload } from "./upload";
 import { CalculatorsAdmin } from "./calculators-admin";
 import { ClinicalMediaAdmin, SearchGaps } from "./clinical-media-admin";
+import { CategoryManager, ClinicalManager } from "./clinical-manager";
+import { CoursesAdmin } from "./courses-admin";
 import { ExplanationMediaAdmin } from "./explanation-media-admin";
-import { FlashcardExcelImport, QuestionExcelImport } from "./excel-import-admin";
+import { DictionaryExcelImport, FlashcardExcelImport, QuestionExcelImport } from "./excel-import-admin";
+import { flatten, useMessage } from "./content-helpers";
+import { QuestionManager, QuestionWordImport } from "./question-manager";
+import { WordFolderImport } from "./word-folder-import";
 
-function flatten(nodes: CategoryNode[], depth = 0): { id: string; label: string }[] {
-  return nodes.flatMap((n) => [{ id: n.id, label: `${"— ".repeat(depth)}${n.title}` }, ...flatten(n.children, depth + 1)]);
-}
+const TABS = [
+  { key: "clinical", label: "مطالب بالینی" },
+  { key: "exams", label: "آزمون و سؤال" },
+  { key: "flashcards", label: "فلش‌کارت" },
+  { key: "courses", label: "دوره و ویدیو" },
+  { key: "calculators", label: "محاسبه‌گر" },
+] as const;
 
+/** Each part: first what exists (edit, publish, remove), then the ways to add more. */
 export function ContentAdmin() {
+  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("clinical");
   return (
     <div className="space-y-4">
-      <WordImport />
-      <WordBulkImport />
-      <ClinicalMediaAdmin />
-      <SearchGaps />
-      <ExamForm />
-      <QuestionForm />
-      <QuestionExcelImport />
-      <ExplanationMediaAdmin />
-      <AnkiImport />
-      <FlashcardExcelImport />
-      <CourseForm />
-      <CalculatorsAdmin />
+      <div role="tablist" aria-label="بخش‌های محتوا" className="flex flex-wrap gap-2 text-sm">
+        {TABS.map((t) => (
+          <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)} className={`rounded-xl border px-3 py-1.5 ${tab === t.key ? "border-brand text-brand" : "border-border"}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "clinical" && (
+        <>
+          <ClinicalManager />
+          <CategoryManager />
+          <WordFolderImport />
+          <WordBulkImport />
+          <DictionaryExcelImport />
+          <WordImport />
+          <ClinicalMediaAdmin />
+          <SearchGaps />
+        </>
+      )}
+      {tab === "exams" && (
+        <>
+          <QuestionManager />
+          <ExamForm />
+          <QuestionWordImport />
+          <QuestionExcelImport />
+          <QuestionForm />
+          <ExplanationMediaAdmin />
+        </>
+      )}
+      {tab === "flashcards" && (
+        <>
+          <AnkiImport />
+          <FlashcardExcelImport />
+        </>
+      )}
+      {tab === "courses" && <CoursesAdmin />}
+      {tab === "calculators" && <CalculatorsAdmin />}
     </div>
   );
-}
-
-function useMessage() {
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const node = msg ? <p className={`text-sm ${msg.ok ? "text-brand" : "text-danger"}`}>{msg.text}</p> : null;
-  return { node, ok: (text: string) => setMsg({ ok: true, text }), fail: (e: unknown) => setMsg({ ok: false, text: toApiError(e).message }) };
 }
 
 /** Clinical article from Word (h1/h2 → sections). Saved as draft; publish after review. */
@@ -143,7 +173,7 @@ function WordBulkImport() {
     <Card>
       <form onSubmit={submit} className="space-y-3">
         <h2 className="font-bold">ورود گروهی فایل‌های Word بالینی</h2>
-        <p className="text-sm text-muted">هر فایل یک مطلب است. تصویر، جدول و فرمول حفظ می‌شود؛ تصویرهای EMF/WMF را پیش از ورود به PNG تبدیل کنید.</p>
+        <p className="text-sm text-muted">هر فایل Word یا تصویر یک مطلب است. تصویر، جدول و فرمول حفظ می‌شود؛ تصویرهای EMF/WMF را پیش از ورود به PNG تبدیل کنید.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Select label="دسته" name="categoryId" required>
             {flatten(cats.data ?? []).map((c) => (
@@ -157,7 +187,7 @@ function WordBulkImport() {
             <option value="update">به‌روز شود (نسخه جدید)</option>
           </Select>
         </div>
-        <input type="file" name="files" accept=".docx" multiple required />
+        <input type="file" name="files" accept=".docx,.png,.jpg,.jpeg,.gif,.webp" multiple required />
         <Button type="submit" disabled={busy}>
           {busy ? "در حال بارگذاری…" : "شروع ورود"}
         </Button>
@@ -336,8 +366,11 @@ function AnkiImport() {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    // "New deck" is an empty choice; the API takes a deck id or nothing.
+    if (!form.get("deckId")) form.delete("deckId");
     try {
-      const r = await upload<{ cards: number; media: number; warnings: string[] }>("/admin/flashcards/import", new FormData(e.currentTarget));
+      const r = await upload<{ cards: number; media: number; warnings: string[] }>("/admin/flashcards/import", form);
       m.ok(`${formatNumber(r.cards)} کارت و ${formatNumber(r.media)} فایل رسانه وارد شد (منتشرنشده).${r.warnings.length ? ` ${r.warnings.join("، ")}` : ""}`);
       decks.reload();
     } catch (err) {
@@ -380,136 +413,6 @@ function AnkiImport() {
           </li>
         ))}
       </ul>
-    </Card>
-  );
-}
-
-interface CourseRow { id: string; title: string; slug: string; isPublished: boolean }
-interface CourseTree { id: string; chapters: { id: string; title: string; videos: { id: string; title: string; status: string }[] }[] }
-
-const VIDEO_STATUS: Record<string, string> = { uploaded: "در صف", processing: "در حال تبدیل", ready: "آماده", failed: "خطا", awaiting_source: "منتظر انتقال فایل از سرور قبلی" };
-
-function CourseForm() {
-  const courses = useApi<CourseRow[]>("/admin/courses");
-  const [selected, setSelected] = useState<string>("");
-  const tree = useApi<CourseTree>(selected ? `/admin/courses/${selected}` : null);
-  const m = useMessage();
-  const [newCourse, setNewCourse] = useState({ title: "", slug: "" });
-  const [chapter, setChapter] = useState("");
-  const [progress, setProgress] = useState<number | null>(null);
-
-  async function create(e: FormEvent) {
-    e.preventDefault();
-    try {
-      const c = await api<{ id: string }>("/admin/courses", { method: "POST", json: { ...newCourse, isPublished: false } });
-      setNewCourse({ title: "", slug: "" });
-      courses.reload();
-      setSelected(c.id);
-      m.ok("دوره ساخته شد (منتشرنشده).");
-    } catch (err) {
-      m.fail(err);
-    }
-  }
-
-  async function addChapter(e: FormEvent) {
-    e.preventDefault();
-    try {
-      await api(`/admin/courses/${selected}/chapters`, { method: "POST", json: { title: chapter } });
-      setChapter("");
-      tree.reload();
-    } catch (err) {
-      m.fail(err);
-    }
-  }
-
-  /** XHR for upload progress on large videos. */
-  function uploadVideo(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/admin/courses/videos");
-    xhr.withCredentials = true;
-    xhr.upload.onprogress = (ev) => setProgress(ev.lengthComputable ? Math.round((ev.loaded / ev.total) * 100) : null);
-    xhr.onload = () => {
-      setProgress(null);
-      if (xhr.status < 300) {
-        m.ok("ویدیو بارگذاری شد و در صف تبدیل است.");
-        tree.reload();
-      } else m.fail(new Error("بارگذاری انجام نشد"));
-    };
-    xhr.send(new FormData(e.currentTarget));
-  }
-
-  async function publish(c: CourseRow) {
-    const t = await api<CourseRow & { description: string | null; certificateThresholdPercent: number }>(`/admin/courses/${c.id}`);
-    try {
-      await api(`/admin/courses/${c.id}`, {
-        method: "PUT",
-        json: { slug: t.slug, title: t.title, description: t.description, certificateThresholdPercent: t.certificateThresholdPercent, isPublished: !c.isPublished },
-      });
-      courses.reload();
-    } catch (err) {
-      m.fail(err);
-    }
-  }
-
-  return (
-    <Card className="space-y-3">
-      <h2 className="font-bold">دوره‌ها</h2>
-      <form onSubmit={create} className="grid gap-2 sm:grid-cols-3 sm:items-end">
-        <Input label="عنوان دوره" value={newCourse.title} onChange={(e) => setNewCourse({ ...newCourse, title: e.target.value })} required />
-        <Input label="نشانی (انگلیسی)" dir="ltr" pattern="[a-z0-9-]{2,80}" value={newCourse.slug} onChange={(e) => setNewCourse({ ...newCourse, slug: e.target.value })} required />
-        <Button type="submit">ساخت دوره</Button>
-      </form>
-      <ul className="space-y-1 text-sm">
-        {courses.data?.map((c) => (
-          <li key={c.id} className="flex items-center gap-2">
-            <button className={selected === c.id ? "font-bold text-brand" : ""} onClick={() => setSelected(c.id)}>
-              {c.title}
-            </button>
-            <button className="ms-auto text-brand" onClick={() => void publish(c)}>
-              {c.isPublished ? "عدم انتشار" : "انتشار"}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {tree.data && (
-        <div className="space-y-3 border-t border-border pt-3">
-          <form onSubmit={addChapter} className="flex items-end gap-2">
-            <Input label="فصل جدید" value={chapter} onChange={(e) => setChapter(e.target.value)} required />
-            <Button type="submit">افزودن</Button>
-          </form>
-          {tree.data.chapters.map((ch) => (
-            <div key={ch.id} className="text-sm">
-              <p className="font-bold">{ch.title}</p>
-              <ul className="ms-4 list-disc">
-                {ch.videos.map((v) => (
-                  <li key={v.id}>
-                    {v.title} — {VIDEO_STATUS[v.status] ?? v.status}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          {tree.data.chapters.length > 0 && (
-            <form onSubmit={uploadVideo} className="space-y-2">
-              <Select label="فصل" name="chapterId">
-                {tree.data.chapters.map((ch) => (
-                  <option key={ch.id} value={ch.id}>
-                    {ch.title}
-                  </option>
-                ))}
-              </Select>
-              <Input label="عنوان ویدیو" name="title" required />
-              <input type="file" name="file" accept="video/*" required />
-              <Button type="submit" disabled={progress !== null}>
-                {progress !== null ? `${formatNumber(progress)}٪` : "بارگذاری ویدیو"}
-              </Button>
-            </form>
-          )}
-        </div>
-      )}
-      {m.node}
-      <ErrorText>{null}</ErrorText>
     </Card>
   );
 }

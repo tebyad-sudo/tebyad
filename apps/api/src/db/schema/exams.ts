@@ -67,6 +67,8 @@ export const questions = pgTable(
     positionInExam: integer('position_in_exam'),
     lessonId: uuid('lesson_id').references(() => lessons.id),
     year: smallint('year'),
+    /** Free-text topic from the source file («سنکوپ»); shown instead of the lesson title when present. */
+    topic: text('topic'),
     /** Set manually by admin (DEC-030), 1..5. */
     difficulty: smallint('difficulty'),
     stemHtml: text('stem_html').notNull(),

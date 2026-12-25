@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
-import initSqlJs, { type SqlJsStatic } from 'sql.js';
+import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
+import { isClozeConfig, mediaNames, zstd } from './anki-new-format.js';
 
 /**
  * Reads an Anki package (.apkg) without running Anki: it is a zip that holds a
  * SQLite collection plus numbered media files.
  *
- * Supported: `collection.anki21` and `collection.anki2` (exports made with
- * "Support older Anki versions" checked). The newest format (`collection.anki21b`,
- * zstd-compressed) is refused with a clear message; see docs/engineering/flashcards.md.
+ * Supported: `collection.anki21b` (current Anki, zstd-compressed), `collection.anki21` and
+ * `collection.anki2` ("Support older Anki versions"); see docs/engineering/flashcards.md.
  *
  * Mapping (DEC-035, cards are only imported, never authored in-app):
  * - normal note types: front = first field, back = the other non-empty fields;
@@ -47,10 +47,22 @@ const MEDIA_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp3', 'ogg', 'm
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 const sqlJs = () => (sqlPromise ??= initSqlJs());
 
-interface AnkiModel {
-  name: string;
-  type: number;
-  flds: { name: string; ord: number }[];
+/** Note type id → is it a cloze type; plus the deck names. The two collection formats store them differently. */
+function readTypes(db: Database, newFormat: boolean): { cloze: Map<string, boolean>; deckNames: string[] } {
+  if (newFormat) {
+    const types = db.exec('SELECT id, config FROM notetypes')[0]?.values ?? [];
+    const decks = db.exec('SELECT name FROM decks')[0]?.values ?? [];
+    return {
+      cloze: new Map(types.map(([id, config]) => [String(id), isClozeConfig(config as Uint8Array)])),
+      // The new format separates nested deck names with \x1f instead of «::».
+      deckNames: decks.map(([name]) => String(name).replaceAll('\x1f', '::')),
+    };
+  }
+  const col = db.exec('SELECT models, decks FROM col LIMIT 1')[0];
+  if (!col) throw new AnkiFormatError('ساختار مجموعه Anki معتبر نیست');
+  const models = JSON.parse(String(col.values[0]![0])) as Record<string, { type: number }>;
+  const decks = JSON.parse(String(col.values[0]![1])) as Record<string, { name: string }>;
+  return { cloze: new Map(Object.entries(models).map(([id, m]) => [id, m.type === 1])), deckNames: Object.values(decks).map((d) => d.name) };
 }
 
 export async function parseApkg(buffer: Uint8Array): Promise<ParsedDeck> {
@@ -69,25 +81,30 @@ export async function parseApkg(buffer: Uint8Array): Promise<ParsedDeck> {
     throw new AnkiFormatError('فایل apkg معتبر نیست');
   }
 
-  const collection = files['collection.anki21'] ?? files['collection.anki2'];
-  if (!collection) {
-    if (files['collection.anki21b']) {
-      throw new AnkiFormatError('این فایل با قالب جدید Anki ساخته شده است. هنگام خروجی گرفتن گزینه «Support older Anki versions» را فعال کنید');
+  const packed = files['collection.anki21b'];
+  const newFormat = packed !== undefined;
+  /** One budget for everything unpacked from this package, including zstd output. */
+  const unpack = (data: Uint8Array) => {
+    const out = zstd(data, MAX_UNZIPPED_BYTES - total);
+    total += out.length;
+    return out;
+  };
+  let collection = files['collection.anki21'] ?? files['collection.anki2'];
+  if (packed) {
+    try {
+      collection = unpack(packed);
+    } catch {
+      throw new AnkiFormatError('مجموعه کارت این فایل باز نشد؛ فایل خراب است یا بیش از حد بزرگ است');
     }
-    throw new AnkiFormatError('فایل apkg مجموعه کارت ندارد');
   }
+  if (!collection) throw new AnkiFormatError('فایل apkg مجموعه کارت ندارد');
 
   const SQL = await sqlJs();
   const db = new SQL.Database(collection);
   const warnings: string[] = [];
   try {
-    const col = db.exec('SELECT models, decks FROM col LIMIT 1')[0];
-    if (!col) throw new AnkiFormatError('ساختار مجموعه Anki معتبر نیست');
-    const models = JSON.parse(String(col.values[0]![0])) as Record<string, AnkiModel>;
-    const decks = JSON.parse(String(col.values[0]![1])) as Record<string, { name: string }>;
-    const deckNames = Object.values(decks)
-      .map((d) => d.name)
-      .filter((n) => n && n !== 'Default');
+    const { cloze, deckNames: allDecks } = readTypes(db, newFormat);
+    const deckNames = allDecks.filter((n) => n && n !== 'Default');
     const title = deckNames.length > 0 ? deckNames.sort((a, b) => a.length - b.length)[0]!.split('::')[0]! : null;
 
     const count = Number(db.exec('SELECT count(*) FROM notes')[0]?.values[0]?.[0] ?? 0);
@@ -102,17 +119,17 @@ export async function parseApkg(buffer: Uint8Array): Promise<ParsedDeck> {
     const unknownModels = new Set<string>();
     while (stmt.step()) {
       const [guid, mid, flds] = stmt.get() as [string, number, string];
-      const model = models[String(mid)];
-      if (!model) unknownModels.add(String(mid));
+      const isCloze = cloze.get(String(mid));
+      if (isCloze === undefined) unknownModels.add(String(mid));
       const fields = flds.split('\x1f');
-      const card = model?.type === 1 ? clozeCard(fields[0] ?? '') : basicCard(fields);
+      const card = isCloze ? clozeCard(fields[0] ?? '') : basicCard(fields);
       if (!card.front.trim()) continue;
       cards.push({ guid, frontHtml: card.front, backHtml: card.back, media: referencedMedia(card.front + card.back) });
     }
     stmt.free();
     if (unknownModels.size > 0) warnings.push(`${unknownModels.size} نوع یادداشت ناشناخته به‌صورت ساده (فیلد اول/بقیه) وارد شد`);
 
-    return { title, cards, media: readMedia(files, warnings), warnings };
+    return { title, cards, media: readMedia(files, warnings, newFormat ? unpack : null), warnings };
   } finally {
     db.close();
   }
@@ -149,24 +166,33 @@ function referencedMedia(html: string): string[] {
   return [...names].filter((n) => !/^[a-z]+:/i.test(n));
 }
 
-function readMedia(files: Record<string, Uint8Array>, warnings: string[]): Map<string, ParsedMedia> {
+function readMedia(files: Record<string, Uint8Array>, warnings: string[], unpack: ((data: Uint8Array) => Uint8Array) | null): Map<string, ParsedMedia> {
   const out = new Map<string, ParsedMedia>();
   const raw = files['media'];
   if (!raw || raw.length === 0) return out;
   let map: Record<string, string>;
   try {
-    map = JSON.parse(new TextDecoder().decode(raw)) as Record<string, string>;
+    if (unpack) map = Object.fromEntries(mediaNames(unpack(raw)).map((name, i) => [String(i), name]));
+    else map = JSON.parse(new TextDecoder().decode(raw)) as Record<string, string>;
   } catch {
     warnings.push('فهرست فایل‌های رسانه قابل خواندن نبود؛ کارت‌ها بدون تصویر/صدا وارد شدند');
     return out;
   }
   let skipped = 0;
   for (const [index, name] of Object.entries(map)) {
-    const data = files[index];
+    const stored = files[index];
     const ext = name.split('.').pop()?.toLowerCase() ?? '';
-    if (!data || !MEDIA_EXT.has(ext)) {
+    if (!stored || !MEDIA_EXT.has(ext)) {
       skipped++;
       continue;
+    }
+    let data = stored;
+    if (unpack) {
+      try {
+        data = unpack(stored);
+      } catch {
+        throw new AnkiFormatError('یکی از فایل‌های رسانه باز نشد؛ فایل خراب است یا بیش از حد بزرگ است');
+      }
     }
     out.set(name, { name, ext: ext === 'jpeg' ? 'jpg' : ext, data, sha256: createHash('sha256').update(data).digest('hex') });
   }

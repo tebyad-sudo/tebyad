@@ -8,6 +8,20 @@
 
 ## [Unreleased]
 
+### افزوده: محتوای نمونه مالک و مدیریت محتوا در پنل
+شاخه `claude/project-thread-uyckkv`، روی PR #4. گزارش: [`REPORT-sample-content.md`](docs/reports/REPORT-sample-content.md).
+- **سؤال از Word** (`POST /api/admin/questions/import-word`)، انتشار گروهی و حذف سؤال، `questions.topic`.
+- **Word بالینی بدون Heading:** قالب برچسبی (دارو، اوردر، نسخه) و تیتر پررنگ؛ «کلمات کلیدی» در `clinical_articles.keywords` (فقط برای
+  جستجو). تصویر تنها هم یک مطلب می‌شود. دیکشنری از اکسل (`…/articles/import-excel`) و تغییر وضعیت گروهی (`…/articles/status`).
+- **فلش‌کارت:** قالب جدید Anki (`collection.anki21b`)، اکسل بی‌سرستون، `skipInvalid`.
+- **دوره:** تصویر هر ویدیو، ویرایش و حذف ویدیو و فصل.
+- **پنل محتوا** پنج زبانه دارد: فهرست و ویرایشگر مطلب و سؤال، مدیریت دسته‌ها، ورود یک پوشه کامل Word/تصویر و پوشه ویدیو.
+- فهرست مطالب پنل با `categoryId` زیردسته‌ها را هم می‌دهد. مهاجرت `0016`.
+
+### اصلاح
+- ساخت دک تازه از فایل Anki در پنل همیشه خطای ۴۰۰ می‌داد.
+- خط تمام‌انگلیسی در متن فارسی جابه‌جا دیده می‌شد («2 Large IV Line» با عدد در آخر)؛ `isolateLatinLines`.
+
 اصلاحات بازبینی کد نسخه 0.7.0 (شاخه `claude/project-thread-ach67p`). گزارش:
 [`REPORT-review-fixes.md`](docs/reports/REPORT-review-fixes.md).
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isolateLatinLines } from "@tebyad/shared";
 import type React from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
@@ -93,5 +94,5 @@ export function Textarea({ label, className = "", ...props }: React.TextareaHTML
 
 /** Admin-sanitized HTML from the API (server runs sanitize-html before storing). */
 export function Html({ html, className = "" }: { html: string; className?: string }) {
-  return <div className={`prose-fa ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`prose-fa ${className}`} dangerouslySetInnerHTML={{ __html: isolateLatinLines(html) }} />;
 }

@@ -31,11 +31,11 @@ describe('flashcards (e2e)', () => {
     deckId = res.body.deck.id;
   });
 
-  it('rejects non-apkg files and the new zstd format', async () => {
+  it('rejects non-apkg files and a damaged package in the new format', async () => {
     await http().post('/api/admin/flashcards/import').set(bearer(admin)).attach('file', Buffer.from('hello'), 'x.apkg').expect(400);
     const { zipSync } = await import('fflate');
-    const modern = Buffer.from(zipSync({ 'collection.anki21b': new Uint8Array([1, 2, 3]) }));
-    const res = await http().post('/api/admin/flashcards/import').set(bearer(admin)).attach('file', modern, 'new.apkg').expect(422);
+    const damaged = Buffer.from(zipSync({ 'collection.anki21b': new Uint8Array([1, 2, 3]) }));
+    const res = await http().post('/api/admin/flashcards/import').set(bearer(admin)).attach('file', damaged, 'new.apkg').expect(422);
     expect(res.body.code).toBe('ANKI_FORMAT');
   });
 

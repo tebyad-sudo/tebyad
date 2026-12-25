@@ -63,6 +63,8 @@ export const clinicalArticles = pgTable(
     summary: text('summary'),
     /** [{ heading: string, html: string }] */
     sections: jsonb('sections').notNull().default(sql`'[]'::jsonb`),
+    /** Spelling variants and synonyms users type («کلمات کلیدی»): searchable, never shown to readers. */
+    keywords: jsonb('keywords').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     status: contentStatus('status').notNull().default('draft'),
     /** Increments on every content change; matches clinical_article_revisions.version. */
     version: integer('version').notNull().default(1),

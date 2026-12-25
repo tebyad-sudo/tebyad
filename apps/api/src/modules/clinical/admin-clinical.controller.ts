@@ -29,13 +29,15 @@ import {
   type ArticleInput,
   articleListQuerySchema,
   articleSchema,
+  type BulkStatusInput,
+  bulkStatusSchema,
   categoryPatchSchema,
   categorySchema,
   type CategoryInput,
   rollbackSchema,
   statusSchema,
 } from './admin-clinical.schemas.js';
-import { parseWordArticle } from './word-import.js';
+import { type ParsedArticle, parseWordArticle } from './word-import.js';
 
 const searchGapsQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(365).default(30),
@@ -47,8 +49,20 @@ const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 export const DOCX_BULK_MAX = 20;
 const bulkSchema = z.object({ categoryId: z.uuid(), onDuplicate: z.enum(['skip', 'update']).default('skip') });
 
+const excelSchema = bulkSchema.extend({ dryRun: z.enum(['true', 'false']).default('false') });
+
 const isDocx = (file: Express.Multer.File) =>
   file.buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) && (file.mimetype === DOCX_MIME || file.originalname.toLowerCase().endsWith('.docx'));
+const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+/** Checked by content, not by name. */
+const imageType = (file: Express.Multer.File): string | null => {
+  const type = IMAGE_TYPES[file.originalname.split('.').pop()?.toLowerCase() ?? ''];
+  if (!type) return null;
+  const b = file.buffer;
+  const ok = b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) || b.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex')) || /^GIF8[79]a/.test(b.toString('latin1', 0, 6)) || (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP');
+  return ok ? type : null;
+};
+const imageTitle = (name: string) => name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'تصویر';
 /** multer gives the name as latin1 bytes. */
 const fileName = (file: Express.Multer.File) => Buffer.from(file.originalname, 'latin1').toString('utf8');
 
@@ -115,6 +129,13 @@ export class AdminClinicalController {
     return this.svc.updateArticle(id, dto, this.actor(auth, req));
   }
 
+  /** Publish or archive a selection, or all drafts of a category at once. */
+  @Post('articles/status')
+  @HttpCode(HttpStatus.OK)
+  setStatusBulk(@CurrentAuth() auth: AuthContext, @Req() req: Request, @Body({ schema: bulkStatusSchema }) dto: BulkStatusInput) {
+    return this.svc.setStatusBulk(dto, this.actor(auth, req));
+  }
+
   @Post('articles/:id/status')
   @HttpCode(HttpStatus.OK)
   setStatus(
@@ -163,6 +184,7 @@ export class AdminClinicalController {
       title: parsed.title,
       summary: parsed.summary,
       sections: parsed.sections,
+      keywords: parsed.keywords,
       changeNote: `ورود از Word: ${file.originalname}`,
     };
     const article = dto.articleId
@@ -175,6 +197,8 @@ export class AdminClinicalController {
    * Bulk Word import (DEC-084, ~3000 files): up to DOCX_BULK_MAX files per request, all
    * into one category as drafts. A file whose title already exists in the category is
    * skipped or updated (`onDuplicate`). One bad file never stops the batch.
+   * A picture (algorithm or approach chart as png, jpg, gif, webp) becomes an article
+   * that shows the picture, titled by its file name until an editor renames it.
    */
   @Post('articles/import-docx-bulk')
   @UseInterceptors(FilesInterceptor('files', DOCX_BULK_MAX, { limits: { fileSize: 25 * 1024 * 1024, files: DOCX_BULK_MAX } }))
@@ -189,14 +213,15 @@ export class AdminClinicalController {
     for (const file of files) {
       const name = fileName(file);
       try {
-        if (!isDocx(file)) throw new ApiError(HttpStatus.BAD_REQUEST, 'INVALID_FILE', 'فقط فایل docx پذیرفته می‌شود');
-        const parsed = await parseWordArticle(file.buffer, name, (b, type) => this.images.save(b, type));
+        const picture = imageType(file);
+        if (!picture && !isDocx(file)) throw new ApiError(HttpStatus.BAD_REQUEST, 'INVALID_FILE', 'فقط فایل docx یا تصویر پذیرفته می‌شود');
+        const parsed = picture ? await this.pictureArticle(file.buffer, picture, name) : await parseWordArticle(file.buffer, name, (b, type) => this.images.save(b, type));
         const existing = await this.svc.findByTitle(dto.categoryId, parsed.title);
         if (existing && dto.onDuplicate === 'skip') {
           results.push({ file: name, status: 'skipped', articleId: existing, title: parsed.title, warnings: ['مطلبی با همین عنوان در این دسته هست'] });
           continue;
         }
-        const input: ArticleInput = { categoryId: dto.categoryId, title: parsed.title, summary: parsed.summary, sections: parsed.sections, changeNote: `ورود گروهی از Word: ${name}` };
+        const input: ArticleInput = { categoryId: dto.categoryId, title: parsed.title, summary: parsed.summary, sections: parsed.sections, keywords: parsed.keywords, changeNote: `ورود گروهی: ${name}` };
         const article = existing ? await this.svc.updateArticle(existing, input, this.actor(auth, req)) : await this.svc.createArticle(input, this.actor(auth, req));
         results.push({ file: name, status: existing ? 'updated' : 'created', articleId: (article as { id: string }).id, title: parsed.title, warnings: parsed.warnings });
       } catch (e) {
@@ -206,5 +231,25 @@ export class AdminClinicalController {
     }
     const count = (s: string) => results.filter((r) => r.status === s).length;
     return { created: count('created'), updated: count('updated'), skipped: count('skipped'), failed: count('failed'), results };
+  }
+
+  private async pictureArticle(bytes: Buffer, type: string, name: string): Promise<ParsedArticle> {
+    const url = await this.images.save(bytes, type);
+    const title = imageTitle(name);
+    return {
+      title,
+      summary: null,
+      sections: [{ heading: 'تصویر', html: `<p><img src="${url}" alt="" /></p>` }],
+      keywords: [],
+      warnings: ['عنوان از نام فایل تصویر آمد؛ در پنل اصلاح کنید'],
+    };
+  }
+
+  /** Short entries from Excel, one row each (medical dictionary). dryRun=true only checks. */
+  @Post('articles/import-excel')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
+  importExcel(@CurrentAuth() auth: AuthContext, @Req() req: Request, @UploadedFile() file: Express.Multer.File | undefined, @Body({ schema: excelSchema }) dto: z.infer<typeof excelSchema>) {
+    if (!file) throw new ApiError(HttpStatus.BAD_REQUEST, 'FILE_REQUIRED', 'فایل اکسل را انتخاب کنید');
+    return this.svc.importArticlesExcel(file.buffer, { categoryId: dto.categoryId, onDuplicate: dto.onDuplicate, dryRun: dto.dryRun === 'true' }, this.actor(auth, req));
   }
 }

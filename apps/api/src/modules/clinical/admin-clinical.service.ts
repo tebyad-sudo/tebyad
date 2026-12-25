@@ -1,13 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, ilike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm';
 import { normalizePersian } from '@tebyad/shared';
 import { ApiError } from '../../common/errors.js';
+import { cellHtml, failIfErrors, readExcelRows, type RowError } from '../../common/excel-rows.js';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { clinicalArticleRevisions, clinicalArticles, clinicalCategories } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import { JobsService, QUEUES } from '../jobs/jobs.service.js';
-import type { ArticleInput, CategoryInput } from './admin-clinical.schemas.js';
+import type { ArticleInput, BulkStatusInput, CategoryInput } from './admin-clinical.schemas.js';
 import { buildSearchColumns, type ArticleSection } from './search-text.js';
 
 type Actor = { userId: string; ip: string | null };
@@ -105,10 +106,20 @@ export class AdminClinicalService {
 
   // ---------------- articles ----------------
 
+  /** Articles of a category and everything below it. */
+  private inTree(categoryId: string) {
+    return sql`${clinicalArticles.categoryId} IN (
+      WITH RECURSIVE sub AS (
+        SELECT id FROM clinical_categories WHERE id = ${categoryId}
+        UNION ALL
+        SELECT c.id FROM clinical_categories c JOIN sub ON c.parent_id = sub.id
+      ) SELECT id FROM sub)`;
+  }
+
   async listArticles(opts: { q?: string; status?: ArticleStatus; categoryId?: string; page: number; pageSize: number }) {
     const where = and(
       opts.status ? eq(clinicalArticles.status, opts.status) : undefined,
-      opts.categoryId ? eq(clinicalArticles.categoryId, opts.categoryId) : undefined,
+      opts.categoryId ? this.inTree(opts.categoryId) : undefined,
       opts.q ? ilike(clinicalArticles.title, `%${opts.q}%`) : undefined,
     );
     const items = await this.db
@@ -138,11 +149,12 @@ export class AdminClinicalService {
     return rest;
   }
 
-  private clean(input: ArticleInput) {
+  private clean(input: ArticleInput, currentKeywords: string[] = []) {
     const sections: ArticleSection[] = input.sections.map((s) => ({ heading: sanitizePlain(s.heading), html: sanitizeRichHtml(s.html) }));
     const title = sanitizePlain(input.title);
     const summary = input.summary ? sanitizePlain(input.summary) : null;
-    return { title, summary, sections, ...buildSearchColumns(title, summary, sections) };
+    const keywords = input.keywords ? [...new Set(input.keywords.map(sanitizePlain).filter(Boolean))] : currentKeywords;
+    return { title, summary, sections, keywords, ...buildSearchColumns(title, summary, sections, keywords) };
   }
 
   /** Same title (normalized) in the same category: how bulk Word import spots a file sent twice. */
@@ -187,7 +199,6 @@ export class AdminClinicalService {
 
   async updateArticle(id: string, input: ArticleInput, actor: Actor) {
     await this.assertCategory(input.categoryId);
-    const data = this.clean(input);
     await this.db.transaction(async (tx) => {
       // Lock the row so two editors cannot create the same version number.
       const [before] = await tx.select().from(clinicalArticles).where(eq(clinicalArticles.id, id)).for('update');
@@ -197,6 +208,7 @@ export class AdminClinicalService {
           currentVersion: before.version,
         });
       }
+      const data = this.clean(input, before.keywords);
       const version = before.version + 1;
       await tx.update(clinicalArticles).set({ categoryId: input.categoryId, ...data, version, updatedBy: actor.userId }).where(eq(clinicalArticles.id, id));
       await tx.insert(clinicalArticleRevisions).values({
@@ -225,6 +237,99 @@ export class AdminClinicalService {
       .where(eq(clinicalArticles.id, id));
     await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: `article.${status}`, entityType: 'clinical_article', entityId: id, before: { status: before.status }, after: { status } });
     return this.getArticle(id);
+  }
+
+  /** Same change for many articles, with one audit row. Files arrive by the thousand, so publishing one by one is not workable. */
+  async setStatusBulk(input: BulkStatusInput, actor: Actor) {
+    if (input.categoryId) await this.assertCategory(input.categoryId);
+    const scope = input.ids
+      ? inArray(clinicalArticles.id, input.ids)
+      : and(
+          eq(clinicalArticles.status, input.from),
+          this.inTree(input.categoryId!),
+        );
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(clinicalArticles)
+        .set({
+          status: input.status,
+          updatedBy: actor.userId,
+          ...(input.status === 'published' ? { publishedAt: sql`coalesce(${clinicalArticles.publishedAt}, now())` } : {}),
+        })
+        .where(and(scope, ne(clinicalArticles.status, input.status)))
+        .returning({ id: clinicalArticles.id });
+      await this.audit.log(
+        { actorUserId: actor.userId, ip: actor.ip, action: 'article.bulk_status', entityType: 'clinical_article', entityId: input.categoryId ?? null, after: { status: input.status, count: rows.length, ids: rows.slice(0, 500).map((r) => r.id) } },
+        tx,
+      );
+      return { changed: rows.length };
+    });
+  }
+
+  /**
+   * Short entries from an .xlsx, one row each (medical dictionary; columns «عنوان»، «خلاصه»،
+   * «توضیحات»، «کلمات کلیدی»). Rows with the same title are one entry with all their
+   * meanings. Saved as drafts in one transaction; an entry already in the category is
+   * skipped or updated.
+   */
+  async importArticlesExcel(buffer: Buffer, opts: { categoryId: string; onDuplicate: 'skip' | 'update'; dryRun: boolean }, actor: Actor) {
+    await this.assertCategory(opts.categoryId);
+    const rows = await readExcelRows(buffer, {
+      title: ['عنوان', 'واژه', 'اصطلاح', 'term'],
+      summary: ['خلاصه', 'معنی', 'summary'],
+      body: ['توضیحات', 'توضیح', 'متن', 'description'],
+      keywords: ['کلمات کلیدی', 'کلیدواژه', 'keywords'],
+    });
+    if (rows.length === 0) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'EXCEL_EMPTY', 'هیچ ردیفی در فایل نبود');
+    const errors: RowError[] = [];
+    const entries = new Map<string, { title: string; texts: string[]; keywords: string[] }>();
+    let merged = 0;
+    for (const r of rows) {
+      if (!r.title) errors.push({ row: r.__row, message: 'عنوان خالی است (ستون «عنوان»)' });
+      else if (!r.summary && !r.body) errors.push({ row: r.__row, message: 'خلاصه و توضیحات هر دو خالی است' });
+      else {
+        const k = normalizePersian(r.title);
+        const e = entries.get(k) ?? { title: r.title.slice(0, 300), texts: [], keywords: [] };
+        if (entries.has(k)) merged++;
+        for (const t of [r.summary, r.body]) if (t && !e.texts.includes(t)) e.texts.push(t);
+        e.keywords.push(...(r.keywords ?? '').split(/[،,؛;\n]+/).map((x) => x.trim()).filter(Boolean));
+        entries.set(k, e);
+      }
+    }
+    failIfErrors(errors);
+
+    const existing = new Map(
+      (await this.db.select({ id: clinicalArticles.id, title: clinicalArticles.searchTitle }).from(clinicalArticles).where(eq(clinicalArticles.categoryId, opts.categoryId))).map((a) => [a.title, a.id]),
+    );
+    const inputs = [...entries.values()].map((e): ArticleInput => ({
+      categoryId: opts.categoryId,
+      title: e.title,
+      summary: null,
+      sections: [{ heading: 'توضیح', html: e.texts.map((t) => `<p>${cellHtml(t)}</p>`).join('') }],
+      keywords: e.keywords,
+      changeNote: 'ورود از Excel',
+    }));
+    const fresh = inputs.filter((i) => !existing.has(normalizePersian(sanitizePlain(i.title))));
+    const known = inputs.filter((i) => existing.has(normalizePersian(sanitizePlain(i.title))));
+    const updated = opts.onDuplicate === 'update' ? known.length : 0;
+    const result = { created: fresh.length, updated, skipped: known.length - updated, merged, dryRun: opts.dryRun };
+    if (opts.dryRun) return result;
+
+    const ids: string[] = [];
+    await this.db.transaction(async (tx) => {
+      for (let i = 0; i < fresh.length; i += 200) {
+        const data = fresh.slice(i, i + 200).map((x) => this.clean(x));
+        const created = await tx.insert(clinicalArticles).values(data.map((d) => ({ ...d, categoryId: opts.categoryId, updatedBy: actor.userId }))).returning({ id: clinicalArticles.id });
+        await tx.insert(clinicalArticleRevisions).values(
+          created.map((c, j) => ({ articleId: c.id, version: 1, title: data[j]!.title, summary: data[j]!.summary, sections: data[j]!.sections, changedBy: actor.userId, changeNote: 'ورود از Excel' })),
+        );
+        ids.push(...created.map((c) => c.id));
+      }
+      await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: 'article.import_excel', entityType: 'clinical_category', entityId: opts.categoryId, after: result }, tx);
+    });
+    for (const id of ids) await this.jobs.send(QUEUES.articleReindex, { articleId: id }, { singletonKey: id });
+    if (updated) for (const i of known) await this.updateArticle(existing.get(normalizePersian(sanitizePlain(i.title)))!, i, actor);
+    return result;
   }
 
   async listRevisions(id: string) {

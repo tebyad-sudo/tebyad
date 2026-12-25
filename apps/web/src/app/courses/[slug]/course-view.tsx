@@ -15,7 +15,7 @@ interface Course {
   chapters: {
     id: string;
     title: string;
-    videos: { id: string; title: string; durationSeconds: number | null; isFreePreview: boolean; completed: boolean; quizzes: { id: string; title: string }[] }[];
+    videos: { id: string; title: string; durationSeconds: number | null; isFreePreview: boolean; posterUrl: string | null; completed: boolean; quizzes: { id: string; title: string }[] }[];
     quizzes: { id: string; title: string }[];
   }[];
   certificate: {
@@ -64,9 +64,13 @@ export function CourseView({ slug }: { slug: string }) {
           <ul className="space-y-1">
             {ch.videos.map((v) => (
               <li key={v.id} className="flex flex-wrap items-center gap-2">
-                <button disabled={!c.hasAccess && !v.isFreePreview} onClick={() => { setQuizId(null); setVideoId(v.id); }} className="text-start hover:text-brand disabled:opacity-50">
+                <button disabled={!c.hasAccess && !v.isFreePreview} onClick={() => { setQuizId(null); setVideoId(v.id); }} className="flex items-center gap-2 text-start hover:text-brand disabled:opacity-50">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {v.posterUrl && <img src={v.posterUrl} alt="" loading="lazy" className="aspect-video w-28 rounded-lg object-cover" />}
+                  <span>
                   {v.completed ? "✓ " : "▶ "}
                   {v.title}
+                  </span>
                 </button>
                 {v.isFreePreview && !c.hasAccess && <span className="rounded bg-brand/10 px-1.5 text-xs text-brand">نمونه رایگان</span>}
                 {v.durationSeconds && <span className="text-xs text-muted">{formatNumber(Math.ceil(v.durationSeconds / 60))} دقیقه</span>}

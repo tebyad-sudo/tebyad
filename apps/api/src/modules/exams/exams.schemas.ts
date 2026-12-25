@@ -55,10 +55,16 @@ export const questionSchema = z
     lessonId: z.uuid().nullable().optional(),
     year: z.number().int().min(1300).max(2100).nullable().optional(),
     difficulty: z.number().int().min(1).max(5).nullable().optional(),
+    topic: z.string().trim().max(200).nullable().optional(),
     stemHtml: z.string().min(1).max(50_000),
     explanationHtml: z.string().max(100_000).nullable().optional(),
     isPublished: z.boolean().default(false),
     options: z.array(z.object({ bodyHtml: z.string().min(1).max(10_000), isCorrect: z.boolean() })).min(2).max(8),
   })
   .refine((q) => q.options.filter((o) => o.isCorrect).length === 1, { message: 'دقیقاً یک گزینه باید صحیح باشد', path: ['options'] });
+/** Publish or unpublish a selection, or every question of one exam. */
+export const questionStatusSchema = z
+  .object({ ids: z.array(z.uuid()).min(1).max(500).optional(), examId: z.uuid().optional(), isPublished: z.boolean() })
+  .refine((v) => Boolean(v.ids) !== Boolean(v.examId), 'فهرست سؤال‌ها یا آزمون، یکی از این دو');
+export type QuestionStatusInput = z.infer<typeof questionStatusSchema>;
 export type QuestionInput = z.infer<typeof questionSchema>;

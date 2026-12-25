@@ -1,14 +1,15 @@
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { asc, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { courseChapters, courses, courseVideos, productEntitlements, products, quizQuestions, quizzes } from '../../db/schema/index.js';
+import { courseChapters, courses, courseVideos, productEntitlements, products, quizQuestions, quizzes, videoProgress } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
+import { hashedName, productPublicKey, productPublicUrl, sha256Hex } from '../catalog/product-files.js';
 import { JobsService, QUEUES } from '../jobs/jobs.service.js';
 import { StorageProvider } from '../storage/storage.js';
-import type { CourseInput, QuizInput } from './courses.schemas.js';
+import type { ChapterPatch, CourseInput, QuizInput, VideoPatch } from './courses.schemas.js';
 import { videoKeys } from './video-transcoder.js';
 
 type Actor = { userId: string; ip: string | null };
@@ -109,6 +110,76 @@ export class AdminCoursesService {
     return row!;
   }
 
+  private async chapterRow(id: string) {
+    const [ch] = await this.db.select().from(courseChapters).where(eq(courseChapters.id, id));
+    if (!ch) throw new ApiError(HttpStatus.NOT_FOUND, 'CHAPTER_NOT_FOUND', 'فصل پیدا نشد');
+    return ch;
+  }
+
+  async updateChapter(id: string, input: ChapterPatch, actor: Actor) {
+    const before = await this.chapterRow(id);
+    const [after] = await this.db
+      .update(courseChapters)
+      .set({ title: input.title === undefined ? before.title : sanitizePlain(input.title), sortOrder: input.sortOrder ?? before.sortOrder })
+      .where(eq(courseChapters.id, id))
+      .returning();
+    await this.audit.log({ ...this.who(actor), action: 'chapter.update', entityType: 'course_chapter', entityId: id, before, after });
+    return after!;
+  }
+
+  /** Only an empty chapter: its videos and quizzes would disappear with it. */
+  async deleteChapter(id: string, actor: Actor) {
+    const before = await this.chapterRow(id);
+    const videos = await this.db.$count(courseVideos, eq(courseVideos.chapterId, id));
+    const quizCount = await this.db.$count(quizzes, eq(quizzes.chapterId, id));
+    if (videos + quizCount > 0) throw new ApiError(HttpStatus.CONFLICT, 'CHAPTER_NOT_EMPTY', 'این فصل ویدیو یا آزمون دارد؛ اول آن‌ها را جابه‌جا یا حذف کنید');
+    await this.db.delete(courseChapters).where(eq(courseChapters.id, id));
+    await this.audit.log({ ...this.who(actor), action: 'chapter.delete', entityType: 'course_chapter', entityId: id, before });
+    return { deleted: true };
+  }
+
+  private async videoRow(id: string) {
+    const [row] = await this.db
+      .select({ video: getTableColumns(courseVideos), courseId: courseChapters.courseId })
+      .from(courseVideos)
+      .innerJoin(courseChapters, eq(courseChapters.id, courseVideos.chapterId))
+      .where(eq(courseVideos.id, id));
+    if (!row) throw new ApiError(HttpStatus.NOT_FOUND, 'VIDEO_NOT_FOUND', 'ویدیو پیدا نشد');
+    return row;
+  }
+
+  async updateVideo(id: string, input: VideoPatch, actor: Actor) {
+    const { video: before, courseId } = await this.videoRow(id);
+    if (input.chapterId && (await this.chapterRow(input.chapterId)).courseId !== courseId) {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'CHAPTER_OTHER_COURSE', 'فصل انتخاب‌شده در همین دوره نیست');
+    }
+    const [after] = await this.db
+      .update(courseVideos)
+      .set({
+        title: input.title === undefined ? before.title : sanitizePlain(input.title),
+        sortOrder: input.sortOrder ?? before.sortOrder,
+        isFreePreview: input.isFreePreview ?? before.isFreePreview,
+        chapterId: input.chapterId ?? before.chapterId,
+        updatedAt: new Date(),
+      })
+      .where(eq(courseVideos.id, id))
+      .returning();
+    await this.audit.log({ ...this.who(actor), action: 'video.update', entityType: 'course_video', entityId: id, before, after });
+    return after!;
+  }
+
+  /** Refused once a user has watched it: their progress and certificate would silently change. */
+  async deleteVideo(id: string, actor: Actor) {
+    const { video: before } = await this.videoRow(id);
+    if (before.status === 'processing') throw new ApiError(HttpStatus.CONFLICT, 'VIDEO_PROCESSING', 'این ویدیو در حال پردازش است؛ بعد از پایان پردازش حذف کنید');
+    const watched = await this.db.$count(videoProgress, eq(videoProgress.videoId, id));
+    const quizCount = await this.db.$count(quizzes, eq(quizzes.videoId, id));
+    if (watched + quizCount > 0) throw new ApiError(HttpStatus.CONFLICT, 'VIDEO_IN_USE', 'کاربران این ویدیو را دیده‌اند یا آزمون دارد؛ به‌جای حذف، آن را ویرایش یا جابه‌جا کنید');
+    await this.db.delete(courseVideos).where(eq(courseVideos.id, id));
+    await this.audit.log({ ...this.who(actor), action: 'video.delete', entityType: 'course_video', entityId: id, before });
+    return { deleted: true };
+  }
+
   /** Stores the uploaded file and queues HLS transcoding in the worker. */
   async addVideo(input: { chapterId: string; title: string; sortOrder: number }, file: { path: string; originalname: string }, actor: Actor) {
     try {
@@ -130,6 +201,26 @@ export class AdminCoursesService {
     await this.jobs.send(QUEUES.videoTranscode, { videoId: video!.id }, { singletonKey: video!.id, expireInSeconds: 6 * 3600, retryLimit: 2 });
     await this.audit.log({ ...this.who(actor), action: 'video.upload', entityType: 'course_video', entityId: video!.id, after: { title: input.title, file: file.originalname } });
     return { ...video!, sourcePath: key };
+  }
+
+  /** Thumbnail of one video; public like the course cover. */
+  async setPoster(videoId: string, file: { path: string; originalname: string }, actor: Actor) {
+    try {
+      const [v] = await this.db
+        .select({ courseId: courseChapters.courseId, posterPath: courseVideos.posterPath })
+        .from(courseVideos)
+        .innerJoin(courseChapters, eq(courseChapters.id, courseVideos.chapterId))
+        .where(eq(courseVideos.id, videoId));
+      if (!v) throw new ApiError(HttpStatus.NOT_FOUND, 'VIDEO_NOT_FOUND', 'ویدیو پیدا نشد');
+      const name = hashedName('image', file.originalname, sha256Hex(await readFile(file.path)));
+      await this.storage.putFile(productPublicKey(v.courseId, name), file.path);
+      const posterPath = productPublicUrl(v.courseId, name);
+      await this.db.update(courseVideos).set({ posterPath }).where(eq(courseVideos.id, videoId));
+      await this.audit.log({ ...this.who(actor), action: 'video.poster', entityType: 'course_video', entityId: videoId, before: { posterPath: v.posterPath }, after: { posterPath } });
+      return { posterPath };
+    } finally {
+      await rm(file.path, { force: true });
+    }
   }
 
   async retranscode(videoId: string) {
