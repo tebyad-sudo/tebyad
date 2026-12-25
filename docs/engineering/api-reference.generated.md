@@ -33,6 +33,28 @@
 | calculators | `POST` | `/api/admin/calculators` | نقش: content_admin |  |
 | calculators | `PUT` | `/api/admin/calculators/:id` | نقش: content_admin |  |
 | calculators | `POST` | `/api/admin/calculators/:id/status` | نقش: content_admin |  |
+| catalog | `GET` | `/api/admin/catalog/products` | نقش: content_admin, finance_admin |  |
+| catalog | `POST` | `/api/admin/catalog/products` | نقش: content_admin, finance_admin |  |
+| catalog | `GET` | `/api/admin/catalog/products/:id` | نقش: content_admin, finance_admin |  |
+| catalog | `PUT` | `/api/admin/catalog/products/:id` | نقش: content_admin, finance_admin |  |
+| catalog | `DELETE` | `/api/admin/catalog/products/:id` | نقش: content_admin, finance_admin |  |
+| catalog | `POST` | `/api/admin/catalog/products/:id/restore` | نقش: content_admin, finance_admin |  |
+| catalog | `POST` | `/api/admin/catalog/products/:id/cover` | نقش: content_admin, finance_admin |  |
+| catalog | `POST` | `/api/admin/catalog/products/:id/gallery` | نقش: content_admin, finance_admin |  |
+| catalog | `PUT` | `/api/admin/catalog/products/:id/gallery` | نقش: content_admin, finance_admin | Reorder or remove gallery images. |
+| catalog | `PUT` | `/api/admin/catalog/products/:id/book-file` | نقش: content_admin, finance_admin |  |
+| catalog | `PUT` | `/api/admin/catalog/products/:id/book-preview` | نقش: content_admin, finance_admin |  |
+| catalog | `POST` | `/api/admin/catalog/products/:id/episodes` | نقش: content_admin, finance_admin |  |
+| catalog | `PUT` | `/api/admin/catalog/products/:id/episodes/:episodeId` | نقش: content_admin, finance_admin |  |
+| catalog | `DELETE` | `/api/admin/catalog/products/:id/episodes/:episodeId` | نقش: content_admin, finance_admin |  |
+| catalog | `POST` | `/api/admin/catalog/products/:id/grants` | نقش: content_admin, finance_admin |  |
+| catalog | `DELETE` | `/api/admin/catalog/products/:id/grants/:userId` | نقش: content_admin, finance_admin |  |
+| catalog | `GET` | `/api/catalog/mine` | ورود |  |
+| catalog | `GET` | `/api/catalog/item/:slug` | ورود |  |
+| catalog | `GET` | `/api/catalog/:kind` | عمومی | Public shop window: no login needed to browse. The same for everyone, so Nginx and browsers may cache it briefly (DEC-071); access is per us |
+| catalog | `GET` | `/api/media/products/:productId/public/:file` | عمومی | Covers and gallery images: public, cached forever (content-hash names). |
+| catalog | `GET` | `/api/media/products/:productId/link` | ورود |  |
+| catalog | `GET` | `/api/media/products/:productId/:file` | ورود |  |
 | clinical | `POST` | `/api/admin/clinical/categories` | نقش: content_admin |  |
 | clinical | `PATCH` | `/api/admin/clinical/categories/:id` | نقش: content_admin |  |
 | clinical | `DELETE` | `/api/admin/clinical/categories/:id` | نقش: content_admin |  |
@@ -123,6 +145,8 @@
 | payments | `GET` | `/api/admin/payments` | نقش: finance_admin |  |
 | payments | `POST` | `/api/admin/users/:id/grants` | نقش: finance_admin |  |
 | payments | `POST` | `/api/admin/finance/reconcile` | نقش: finance_admin |  |
+| settings | `GET` | `/api/admin/settings` | نقش: super_admin |  |
+| settings | `PUT` | `/api/admin/settings` | نقش: super_admin |  |
 | support | `POST` | `/api/support/tickets` | ورود |  |
 | support | `GET` | `/api/support/tickets` | ورود |  |
 | support | `GET` | `/api/support/tickets/:id` | ورود |  |
@@ -134,6 +158,7 @@
 | support | `PUT` | `/api/admin/support/tickets/:id` | نقش: support_agent |  |
 | users | `GET` | `/api/me` | ورود |  |
 | users | `PATCH` | `/api/me` | ورود |  |
+| users | `POST` | `/api/me/onboarding` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 135 routes -->
+<!-- 160 routes -->

@@ -77,7 +77,7 @@ export const subscriptionPeriods = pgTable(
   ],
 );
 
-/** What a code can be used for (DEC-067). `product` codes name one product. */
+/** What a code can be used for (DEC-068). `product` codes name one product. */
 export const discountScope = pgEnum('discount_scope', ['all', 'subscription', 'product']);
 
 export const discountCodes = pgTable(

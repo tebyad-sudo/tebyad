@@ -126,7 +126,7 @@ export async function seed(databaseUrl: string) {
 type SeedDb = ReturnType<typeof drizzle<typeof s>>;
 
 /**
- * Sample catalog (DEC-069): for every kind one free product and one sold with a
+ * Sample catalog (DEC-067): for every kind one free product and one sold with a
  * sale that ends in 7 days and one-year access. Everything is marked «(نمونه)»
  * and is replaced with real content before launch. Upserts by slug.
  */

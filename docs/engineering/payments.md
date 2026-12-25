@@ -1,6 +1,6 @@
 # پرداخت، اشتراک و کیف پول
 
-نسخه سند: `v1.0` · کد: `0.2.0` · تصمیم‌ها: `DEC-050`..`DEC-055` · کد: `apps/api/src/modules/payments`، `wallet`
+نسخه سند: `v1.1` · کد: `0.5.0` · تصمیم‌ها: `DEC-050`..`DEC-055`، `DEC-063`، `DEC-066`، `DEC-068`، `DEC-070` · کد: `apps/api/src/modules/payments`، `wallet`
 
 ## ۱. مدل داده
 
@@ -17,6 +17,7 @@
 ```
 POST /api/payments/checkout   Idempotency-Key: <uuid>
 { "purpose": "subscription", "planId": "…", "discountCode": "OFF20", "useWallet": false }
+{ "purpose": "product", "productId": "…", "discountCode": "BOOK50", "useWallet": false }
 { "purpose": "wallet_topup", "amountRial": "1000000" }
 → { paymentId, status, redirectUrl, amountRial, discountRial, payableRial }
 ```
@@ -39,28 +40,38 @@ POST /api/payments/checkout   Idempotency-Key: <uuid>
 پرداختی که در مهلت (`PAYMENT_PENDING_TTL_MINUTES`) تأیید نشود `cancelled` می‌شود و مصرف کد تخفیفش آزاد می‌شود؛ اگر کاربر
 بعداً از درگاه برگردد و پول واقعاً رسیده باشد، باز هم تأیید و اعمال می‌شود (پول کاربر گم نمی‌شود).
 
+خرید تکی محصول (دوره، کانال، پادکست، کتاب، فلش‌کارت): قیمت تخفیف زمان‌دار در لحظه checkout ثابت می‌شود؛ پس از پرداخت
+`product_entitlements` با مدت `access_days` (یا دائمی) ثبت یا تمدید می‌شود. جزئیات: [`catalog.md`](catalog.md).
+
 ## ۴. کد تخفیف
 
-درصدی (گرد به پایین) یا مبلغ ثابت (حداکثر تا قیمت)، بازه زمانی، سقف کل، سقف هر کاربر، فعال/غیرفعال. شمارش مصرف با قفل
+درصدی (گرد به پایین) یا مبلغ ثابت (حداکثر تا قیمت)، بازه زمانی، سقف کل، سقف هر کاربر، فعال/غیرفعال، و دامنه
+(`all`، `subscription`، `product` با `productId`؛ نامتناسب = `400 DISCOUNT_NOT_APPLICABLE`). شمارش مصرف با قفل
 ردیف کد انجام می‌شود تا دو خرید هم‌زمان از سقف عبور نکنند. پرداخت‌های `pending` هم مصرف حساب می‌شوند تا منقضی شوند.
 
 ## ۵. کیف پول
 
-موجودی = منفی مجموع سندهای حساب `user_wallet` کاربر. شارژ فقط از درگاه، هدیه تکمیل پروفایل (یک‌بار، با کلید
-`profile_gift:<userId>`، مبلغ `PROFILE_GIFT_RIAL`)، خرید اشتراک. برداشت نقدی غیرفعال (`DEC-052`). بازگشت وجه ندارد (`DEC-051`).
+موجودی = منفی مجموع سندهای حساب `user_wallet` کاربر. شارژ فقط از درگاه (حداقل و حداکثر از تنظیمات پنل؛ پیش‌فرض بدون سقف)، هدیه تکمیل پروفایل (یک‌بار، با کلید
+`profile_gift:<userId>`، مبلغ از تنظیمات پنل، پیش‌فرض ۰)؛ خرج برای اشتراک و محصول. برداشت نقدی غیرفعال (`DEC-052`). بازگشت وجه ندارد (`DEC-051`).
 
 ## ۶. تطبیق روزانه (`DEC-053`)
 
 `ReconcileService.run()` (۰۰:۳۰ UTC و دکمه پنل): مجموع کل دفتر = ۰، پرداخت موفق بدون سند، سند برای پرداخت ناموفق،
 کیف پول منفی، کد تخفیف بیش از سقف، جمع روزانه هر درگاه برای مقایسه با گزارش تسویه بانک. نتیجه در `audit_logs`.
 
-## ۷. افزودن درگاه واقعی
+## ۷. درگاه زرین‌پال و افزودن درگاه دیگر
 
-یک کلاس `extends PaymentGateway` با `request()` و `verify()` بنویسید، در `gateway.ts#gatewayProvider` و enum
+زرین‌پال آماده است (`payments/zarinpal.ts`، API نسخه ۴): `PAYMENT_GATEWAY=zarinpal`، `ZARINPAL_MERCHANT_ID` (فقط در `.env`
+سرور)، `ZARINPAL_SANDBOX=true` برای آزمایش. درخواست `pg/v4/payment/request.json` ← هدایت به `pg/StartPay/<authority>` ←
+بازگشت با `Authority` و `Status=OK|NOK` ← تأیید `pg/v4/payment/verify.json` با همان مبلغ. کد ۱۰۰ و ۱۰۱ موفق‌اند (۱۰۱ = قبلاً
+تأیید شده و دوباره اعطا نمی‌شود). خطا یا timeout تأیید پرداخت را `pending` نگه می‌دارد تا بازگشت بعدی یا تطبیق.
+آزمون: `test/zarinpal.e2e-spec.ts` با سرور جعلی. پیش از راه‌اندازی یک خرید واقعی کوچک در sandbox و سپس با کلید اصلی.
+
+درگاه دیگر: یک کلاس `extends PaymentGateway` با `request()` و `verify()` بنویسید، در `gateway-provider.ts` و enum
 `PAYMENT_GATEWAY` ثبت کنید. اگر درگاه نام پارامتر دیگری برای authority دارد، در `handleCallback` اضافه شود. آزمون e2e با
 mock HTTP درگاه.
 
 ## ۸. پرسش‌های باز
 
 پرداخت ترکیبی کیف پول + درگاه؛ رفتار با پرداخت دوبار کسرشده (`Q-013`)؛ مبلغ هدیه پروفایل و کدهای تمدید (`Q-014`)؛ فروش
-تکی دوره (`Q-016`، ستون‌ها آماده‌اند)؛ انتخاب درگاه (`Q-031`).
+تکی (✅ نسخه 0.5)؛ درگاه (✅ زرین‌پال، منتظر کلید).

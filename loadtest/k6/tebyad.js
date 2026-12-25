@@ -13,7 +13,12 @@
  *   clinical signed-in search + open article (the main daily use)
  *   exams    exam list, start a 20-question custom exam, answer, submit
  *   video    playback link + master playlist + first segments (needs VIDEO_ID)
- * Targets (thresholds): p95 < 500 ms for reads, < 1500 ms for exam submit, errors < 1%.
+ *   library  catalog list (public, cached 30 s), product page with access, «مال من»
+ * Targets (thresholds): p95 < 500 ms for reads, < 400 ms for catalog pages,
+ * < 1500 ms for exam submit, errors < 1%.
+ *
+ * Profile "peak" is the owner's target (DEC-071): about 1,000 users at the same
+ * time (sum of the scenario VUs below) on one API node with DB_POOL_MAX=20.
  */
 import http from 'k6/http';
 import { check, group, sleep } from 'k6';
@@ -30,13 +35,16 @@ const rateLimited = new Counter('rate_limited');
 
 // Virtual users per scenario for each profile. "target" is the planned peak; "stress" looks for the limit.
 const PROFILES = {
-  smoke: { browse: 1, clinical: 2, exams: 1, video: 1, rampUp: '5s', duration: '30s', rampDown: '5s' },
-  quick: { browse: 5, clinical: 60, exams: 20, video: 10, rampUp: '20s', duration: '1m', rampDown: '10s' },
-  target: { browse: 20, clinical: 150, exams: 60, video: 40, rampUp: '2m', duration: '10m', rampDown: '1m' },
-  stress: { browse: 40, clinical: 400, exams: 150, video: 120, rampUp: '3m', duration: '15m', rampDown: '1m' },
+  smoke: { browse: 1, clinical: 2, exams: 1, video: 1, library: 1, rampUp: '5s', duration: '30s', rampDown: '5s' },
+  quick: { browse: 5, clinical: 60, exams: 20, video: 10, library: 20, rampUp: '20s', duration: '1m', rampDown: '10s' },
+  target: { browse: 20, clinical: 150, exams: 60, video: 40, library: 60, rampUp: '2m', duration: '10m', rampDown: '1m' },
+  peak: { browse: 50, clinical: 450, exams: 200, video: 150, library: 150, rampUp: '3m', duration: '10m', rampDown: '1m' },
+  stress: { browse: 80, clinical: 700, exams: 300, video: 250, library: 300, rampUp: '3m', duration: '15m', rampDown: '1m' },
 };
-const p = PROFILES[PROFILE];
-if (!p) throw new Error(`unknown PROFILE ${PROFILE}`);
+const base = PROFILES[PROFILE];
+if (!base) throw new Error(`unknown PROFILE ${PROFILE}`);
+// RAMP_UP / DURATION shorten a profile for a quick local check of the same VU mix.
+const p = { ...base, rampUp: __ENV.RAMP_UP || base.rampUp, duration: __ENV.DURATION || base.duration };
 
 const ramp = (vus) => ({
   executor: 'ramping-vus',
@@ -55,6 +63,7 @@ export const options = {
     browse: { ...ramp(p.browse), exec: 'browse' },
     clinical: { ...ramp(p.clinical), exec: 'clinical' },
     exams: { ...ramp(p.exams), exec: 'exams' },
+    library: { ...ramp(p.library), exec: 'library' },
     ...(VIDEO_ID ? { video: { ...ramp(p.video), exec: 'video' } } : {}),
   },
   thresholds: {
@@ -63,6 +72,7 @@ export const options = {
     'http_req_duration{kind:write}': ['p(95)<800'],
     'http_req_duration{kind:submit}': ['p(95)<1500'],
     'http_req_duration{kind:media}': ['p(95)<300'],
+    'http_req_duration{kind:catalog}': ['p(95)<400'],
     rate_limited: ['count==0'],
   },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
@@ -134,4 +144,17 @@ export function video() {
     ok(http.get(`${dir}${seg}`, tagged({}, 'media', 'segment')), 'segment');
     sleep(6); // one HLS segment = 6 s of video
   }
+}
+
+const KINDS = ['course', 'channel', 'podcast', 'book', 'flashcard_deck'];
+
+export function library() {
+  const a = auth();
+  const list = http.get(`${BASE}/api/catalog/${pick(KINDS)}?limit=20`, tagged({}, 'catalog', 'catalog list'));
+  if (!ok(list, 'catalog list')) return sleep(5);
+  const items = list.json('items') || [];
+  sleep(1 + Math.random() * 3);
+  if (items.length) ok(http.get(`${BASE}/api/catalog/item/${pick(items).slug}`, tagged(a, 'catalog', 'product page')), 'product page');
+  if (Math.random() < 0.2) ok(http.get(`${BASE}/api/catalog/mine`, tagged(a, 'catalog', 'mine')), 'mine');
+  sleep(5 + Math.random() * 10);
 }

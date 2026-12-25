@@ -15,6 +15,7 @@
 | [`api-reference.md`](api-reference.md) | قراردادهای API و فهرست کامل ۱۳۲ مسیر |
 | [`exams.md`](exams.md) · [`flashcards.md`](flashcards.md) · [`payments.md`](payments.md) · [`video-courses.md`](video-courses.md) · [`support-notifications.md`](support-notifications.md) · [`admin-security.md`](admin-security.md) · [`offline-pwa.md`](offline-pwa.md) · [`assistant-search.md`](assistant-search.md) · [`calculators.md`](calculators.md) | سند هر ماژول |
 | [`legacy-import.md`](legacy-import.md) | انتقال کاربران نسخه قبل |
+| [`catalog.md`](catalog.md) | کاتالوگ محصولات (دوره، کانال، پادکست، کتاب، فلش‌کارت)، دسترسی، خرید تکی، پنل محصولات |
 | [`versioning.md`](versioning.md) | سیاست نسخه‌گذاری کد، دیتابیس، API و اسناد |
 | [`../adr/`](../adr/README.md) | تصمیم‌های فنی ماندگار |
 | [`../../CHANGELOG.md`](../../CHANGELOG.md) | تاریخچه نسخه‌ها |

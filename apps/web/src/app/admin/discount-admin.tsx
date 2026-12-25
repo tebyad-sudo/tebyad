@@ -78,7 +78,7 @@ function status(d: Discount) {
 }
 
 /**
- * Discount codes (DEC-067): percent or fixed amount, time window, total and
+ * Discount codes (DEC-068): percent or fixed amount, time window, total and
  * per-user limits, scope (all, subscription, one product), on/off. Codes
  * carried over from the old system start switched off.
  */

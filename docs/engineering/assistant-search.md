@@ -48,3 +48,17 @@
 
 `redact.spec.ts`، `citations.spec.ts`، `test/assistant.e2e-spec.ts` (سرور جعلی embedding و مدل: پاسخ با ارجاع، پاسخ بی‌منبع،
 حذف شماره پیش از ارسال به مدل، سقف روزانه، شرط پروفایل).
+
+## اتصال به AvalAI (`DEC-065`)
+
+مالک مدل‌های OpenAI را از طریق AvalAI (واسط داخلی سازگار با OpenAI) انتخاب کرد. هیچ کدی لازم نیست؛ فقط در `.env` سرور:
+
+```
+LLM_BASE_URL=https://api.avalai.ir/v1
+LLM_API_KEY=<کلید از پنل AvalAI؛ هرگز در git>
+LLM_MODEL=gpt-4o-mini      # یا مدل دیگری که AvalAI فهرست می‌کند
+```
+
+با `LLM_BASE_URL` خالی دستیار خاموش است (`503 ASSISTANT_DISABLED`) و جستجو بدون آن کار می‌کند. پیش از روشن کردن،
+ریسک `DEC-025` (خروج متن پرسش) را در سیاست حریم خصوصی ذکر کنید.
+

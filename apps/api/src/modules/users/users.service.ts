@@ -69,7 +69,7 @@ export class UsersService {
       academicLevel: u.academicLevel,
       university: u.university,
       profileCompleted: u.profileCompletedAt !== null,
-      /** false = show the first-run app tour (DEC-068). */
+      /** false = show the first-run app tour (DEC-069). */
       onboardingCompleted: u.onboardedAt !== null,
       access,
       /** Admin roles, so the web app can show the admin panel sections. Every admin API still checks roles itself. */

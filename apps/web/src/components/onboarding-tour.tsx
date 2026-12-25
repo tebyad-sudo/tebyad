@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, AUTH_CHANGED_EVENT, type Profile } from "@/lib/api";
 
 /**
- * First-run app tour (DEC-068): shown once to every user who has not finished or
+ * First-run app tour (DEC-069): shown once to every user who has not finished or
  * skipped it, including users carried over from the old system (they get the
  * tour instead of a free trial). Steps point at header items marked with
  * `data-tour`; a missing anchor shows the step centred.

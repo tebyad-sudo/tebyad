@@ -143,4 +143,32 @@ describe('catalog (e2e)', () => {
     expect((await http().get(`/api/catalog/item/${p.slug}`).set(bearer(owner.token)).expect(200)).body.access.canUse).toBe(true);
     await http().get(`/api/catalog/item/${p.slug}`).set(bearer(other.token)).expect(404);
   });
+
+  it('listing and access lookups use indexes, not a full scan (5,000 products)', async () => {
+    await db.execute(sql`
+      INSERT INTO products (kind, slug, title, access_mode, is_published, sort_order)
+      SELECT (ARRAY['course','channel','podcast','book'])[1 + g % 4]::product_kind, 'perf-' || ${tag} || '-' || g, 'محصول ' || g, 'free', g % 5 <> 0, g % 100
+      FROM generate_series(1, 5000) g`);
+    const owner = await userWithoutAccess();
+    await db.execute(sql`INSERT INTO product_entitlements (user_id, product_id, source)
+      SELECT ${owner.id}, id, 'admin_grant' FROM products WHERE slug LIKE ${'perf-' + tag + '-%'}`);
+    await db.execute(sql`ANALYZE products`);
+    await db.execute(sql`ANALYZE product_entitlements`);
+    const plan = async (q: ReturnType<typeof sql>) => (await db.execute<{ 'QUERY PLAN': string }>(sql`EXPLAIN ${q}`)).rows.map((r) => r['QUERY PLAN']).join('\n');
+    const list = await plan(sql`SELECT * FROM products WHERE kind = 'book' AND is_published AND deleted_at IS NULL ORDER BY sort_order, id LIMIT 21`);
+    expect(list).toContain('products_listing_idx');
+    expect(list).not.toMatch(/Seq Scan on products/);
+    const slug = await plan(sql`SELECT * FROM products WHERE slug = 'perf-x' AND is_published`);
+    expect(slug).toContain('products_slug_uq');
+    const own = await plan(sql`SELECT ends_at FROM product_entitlements WHERE user_id = ${owner.id} AND product_id = ${randomUUID()}`);
+    expect(own).toMatch(/Index (Only )?Scan using product_entitlements_/);
+    expect(own).not.toMatch(/Seq Scan/);
+    await db.execute(sql`DELETE FROM product_entitlements WHERE user_id = ${owner.id}`);
+    await db.execute(sql`DELETE FROM products WHERE slug LIKE ${'perf-' + tag + '-%'}`);
+  });
+
+  it('the public list is cacheable', async () => {
+    const r = await http().get('/api/catalog/course').expect(200);
+    expect(r.headers['cache-control']).toBe('public, max-age=30, stale-while-revalidate=120');
+  });
 });

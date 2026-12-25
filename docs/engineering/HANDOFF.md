@@ -86,14 +86,14 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 
 | مورد | منتظر | کجا وصل می‌شود | کار لازم |
 |---|---|---|---|
-| درگاه پرداخت واقعی | انتخاب درگاه و مستندات/کلید پذیرنده (`Q-031`) | `payments/gateway.ts` | کلاس `extends PaymentGateway` با `request` و `verify` (verify سرور-به-سرور و مقایسه مبلغ)؛ افزودن نام به `PAYMENT_GATEWAY` در `env.ts` و `case` در `gatewayProvider`؛ آزمون با سرور جعلی شبیه `assistant.e2e-spec.ts` |
-| پیامک واقعی (دو ارائه‌دهنده) | انتخاب ارائه‌دهنده‌ها، قالب پیامک OTP (`Q-031`) | `auth/sms.ts` | کلاس `implements SmsProvider` (`sendOtp`، `sendText`)؛ `case` در `createSmsProviders`؛ `SMS_PROVIDERS=a,b` (جابه‌جایی خودکار در `SmsSender` آماده است) |
-| مدل زبانی دستیار | ارائه‌دهنده (`Q-032`) | `.env`: `LLM_BASE_URL`، `LLM_API_KEY`، `LLM_MODEL` | اگر سازگار با OpenAI باشد هیچ کدی لازم نیست؛ وگرنه `extends LlmClient` در `assistant/llm.ts` |
+| درگاه پرداخت | ✅ زرین‌پال ساخته و آزموده شد (`DEC-063`)؛ منتظر **کد پذیرنده** | `.env`: `PAYMENT_GATEWAY=zarinpal`، `ZARINPAL_MERCHANT_ID`، `ZARINPAL_SANDBOX` | یک خرید آزمایشی در sandbox، سپس کلید اصلی؛ [`payments.md`](payments.md) §۷ |
+| پیامک | ✅ کاوه‌نگار و ملی پیامک ساخته شدند (`DEC-064`)؛ منتظر **کلید/رمز و قالب OTP** | `.env`: `SMS_PROVIDERS=kavenegar,melipayamak`، `KAVENEGAR_API_KEY`، `KAVENEGAR_OTP_TEMPLATE`، `MELIPAYAMAK_USERNAME/PASSWORD/OTP_BODY_ID` | ثبت قالب OTP در پنل هر دو سرویس با متغیر `token` |
+| مدل زبانی دستیار | AvalAI (`DEC-065`)؛ منتظر **کلید** | `.env`: `LLM_BASE_URL=https://api.avalai.ir/v1`، `LLM_API_KEY`، `LLM_MODEL` | هیچ کدی لازم نیست (سازگار با OpenAI) |
 | کلید VAPID پوش | فقط تولید روی سرور | `.env` | `npx web-push generate-vapid-keys` |
 | انتقال سامانه قبلی | ✅ کد آماده و آزموده (`TASK-013`)؛ منتظر **اجازه مالک برای اجرا روی سرور** و **فایل‌های رسانه سرور قبلی** | `src/legacy/*`، `pnpm --filter api legacy:import` و `legacy:media`؛ [`legacy-import.md`](legacy-import.md) | اجرای دو فرمان روی سرور پس از پشتیبان‌گیری؛ نام‌گذاری کانال‌های طب‌تیوب بی‌مشخصات و انتشار دوره‌ها در پنل؛ **خروجی هرگز وارد git نشود** |
 | ورود انبوه سؤال از Word | نمونه فایل (`Q-021`، `TASK-020`) | الگوی `clinical/word-import.ts` | تجزیه‌گر سؤال/گزینه/پاسخ |
 | ذخیره‌ساز فایل S3 | تصمیم (اختیاری) | `storage/storage.ts` | `extends StorageProvider`؛ بازطراحی سرو HLS (ADR-0012) |
-| مقادیر کسب‌وکار | تصمیم مالک | `.env` | `PROFILE_GIFT_RIAL` (۰)، `WALLET_TOPUP_MIN/MAX_RIAL`، `CERTIFICATE_ATTEMPT_POLICY` (best)، `VIDEO_COMPLETE_RATIO` (۰٫۹۵)، `VIDEO_RENDITIONS` (۷۲۰،۳۶۰)، `ASSISTANT_DAILY_LIMIT` (۲۰)، `OFFLINE_MAX_DAYS` (۱۴)، فهرست مقطع تحصیلی (اکنون متن آزاد) |
+| مقادیر کسب‌وکار | ✅ قابل تغییر در پنل («تنظیمات»، فقط `super_admin`): آزمایشی، هدیه پروفایل (۰)، حد شارژ کیف پول (بدون سقف). سقف تلاش هر آزمونک هنگام ساخت (خالی = نامحدود) | `app_settings`، `quizzes.max_attempts`؛ در `.env`: `VIDEO_RENDITIONS` (۷۲۰)، `VIDEO_COMPLETE_RATIO`، `ASSISTANT_DAILY_LIMIT`، `OFFLINE_MAX_DAYS` | — |
 | هویت بصری | لوگو، آیکون PWA، قالب گواهی | `apps/web/src/app/manifest.ts`، `public/`، `courses/certificate-renderer.ts` | جایگزینی فایل‌ها |
 | زیرساخت واقعی | سرور، دامنه، S3 پشتیبان | `.env` سرور و `infra/` | طبق `operations.md`؛ **فقط با اجازه مالک** |
 
@@ -103,7 +103,7 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 pnpm build:shared
 pnpm lint && pnpm typecheck && pnpm test
 sudo pg_ctlcluster 16 main start   # یا docker compose up -d db
-pnpm --filter api test:e2e          # ۶۲ آزمون، حدود ۱ دقیقه؛ ffmpeg لازم است
+pnpm --filter api test:e2e          # حدود ۱۱۰ آزمون، ۱ تا ۲ دقیقه؛ ffmpeg لازم است
 pnpm --filter web build
 ```
 
@@ -113,7 +113,8 @@ CI (`.github/workflows/ci.yml`) همین‌ها را روی Postgres با pgvect
 
 - قفل آفلاین سمت مرورگر است (کاربر فنی می‌تواند IndexedDB را بخواند)؛ عمداً، چون DRM در دامنه نیست (`DEC-043`).
 - آزمون آفلاین و پوش فقط در Chromium انجام شده؛ اندروید (TWA) و آیفون واقعی مانده.
-- اندازه‌گیری ظرفیت واقعی (k6 پروفایل `target`/`stress`) باید روی سخت‌افزار سرور اصلی انجام شود.
+- اندازه‌گیری ظرفیت واقعی (k6 پروفایل `peak`/`stress`) باید روی سخت‌افزار سرور اصلی انجام شود؛ اجرای محلی ۸۵۰ کاربر در `REPORT-base-v0.5.md`.
+- محصولات نمونه «(نمونه)» پیش از انتشار عمومی حذف یا جایگزین شوند (`DEC-067`).
 - `tech_admin` و `ads_admin` هنوز مسیر اختصاصی ندارند (`Q-015`).
 - قالب PDF گواهی و آیکون‌ها موقت‌اند.
 - آپلود ویدیو قابل ادامه (tus) نیست؛ برای اینترنت ضعیف ادمین پیشنهاد شده.
