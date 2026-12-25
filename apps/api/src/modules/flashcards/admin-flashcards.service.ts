@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { and, desc, eq, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, notInArray, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { flashcardDecks, flashcards } from '../../db/schema/index.js';
+import { flashcardDecks, flashcards, products } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import { StorageProvider } from '../storage/storage.js';
 import { AnkiFormatError, parseApkg, rewriteMedia } from './anki-import.js';
@@ -14,6 +14,8 @@ type Actor = { userId: string; ip: string | null };
 const CHUNK = 1000;
 
 export const mediaUrl = (deckId: string, fileName: string) => `/api/flashcards/media/${deckId}/${fileName}`;
+/** Decks get a random slug; admins can rename it in the catalog admin. */
+export const deckSlug = () => `deck-${randomBytes(6).toString('hex')}`;
 export const mediaKey = (deckId: string, fileName: string) => `flashcards/${deckId}/${fileName}`;
 
 @Injectable()
@@ -24,20 +26,43 @@ export class AdminFlashcardsService {
     private readonly storage: StorageProvider,
   ) {}
 
+  /** Deck rows with their product fields (title, publish state, ...; ADR-0015). */
+  private deckRows() {
+    return this.db
+      .select({
+        ...getTableColumns(flashcardDecks),
+        slug: products.slug,
+        title: products.title,
+        description: products.description,
+        coverPath: products.coverPath,
+        isPublished: products.isPublished,
+        sortOrder: products.sortOrder,
+        accessMode: products.accessMode,
+        deletedAt: products.deletedAt,
+      })
+      .from(flashcardDecks)
+      .innerJoin(products, eq(products.id, flashcardDecks.id));
+  }
+
   listDecks() {
-    return this.db.select().from(flashcardDecks).orderBy(desc(flashcardDecks.createdAt));
+    return this.deckRows().orderBy(desc(flashcardDecks.createdAt));
+  }
+
+  private async deck(id: string) {
+    const [row] = await this.deckRows().where(eq(flashcardDecks.id, id));
+    if (!row) throw new ApiError(HttpStatus.NOT_FOUND, 'DECK_NOT_FOUND', 'دسته کارت پیدا نشد');
+    return row;
   }
 
   async updateDeck(id: string, input: DeckUpdate, actor: Actor) {
-    const [before] = await this.db.select().from(flashcardDecks).where(eq(flashcardDecks.id, id));
-    if (!before) throw new ApiError(HttpStatus.NOT_FOUND, 'DECK_NOT_FOUND', 'دسته کارت پیدا نشد');
-    const [after] = await this.db
-      .update(flashcardDecks)
-      .set({ title: sanitizePlain(input.title), description: input.description ? sanitizePlain(input.description) : null, isPublished: input.isPublished })
-      .where(eq(flashcardDecks.id, id))
-      .returning();
+    const before = await this.deck(id);
+    await this.db
+      .update(products)
+      .set({ title: sanitizePlain(input.title), description: input.description ? sanitizePlain(input.description) : null, isPublished: input.isPublished, updatedAt: new Date() })
+      .where(eq(products.id, id));
+    const after = await this.deck(id);
     await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: 'flashcard_deck.update', entityType: 'flashcard_deck', entityId: id, before, after });
-    return after!;
+    return after;
   }
 
   /**
@@ -60,11 +85,16 @@ export class AdminFlashcardsService {
 
     let deckId = opts.deckId;
     if (deckId) {
-      const [exists] = await this.db.select({ id: flashcardDecks.id }).from(flashcardDecks).where(eq(flashcardDecks.id, deckId));
-      if (!exists) throw new ApiError(HttpStatus.NOT_FOUND, 'DECK_NOT_FOUND', 'دسته کارت پیدا نشد');
+      await this.deck(deckId);
     } else {
-      const [deck] = await this.db.insert(flashcardDecks).values({ title, sourceFileName: file.originalname }).returning({ id: flashcardDecks.id });
-      deckId = deck!.id;
+      deckId = await this.db.transaction(async (tx) => {
+        const [p] = await tx
+          .insert(products)
+          .values({ kind: 'flashcard_deck', slug: deckSlug(), title, accessMode: 'subscription', isPublished: false })
+          .returning({ id: products.id });
+        await tx.insert(flashcardDecks).values({ id: p!.id, sourceFileName: file.originalname });
+        return p!.id;
+      });
     }
 
     // Media first (content-addressed file names, so re-imports overwrite identical files).
@@ -105,11 +135,10 @@ export class AdminFlashcardsService {
         .delete(flashcards)
         .where(and(eq(flashcards.deckId, deckId!), notInArray(flashcards.ankiGuid, rows.map((r) => r.ankiGuid))))
         .returning({ id: flashcards.id });
-      const [deck] = await tx
+      await tx
         .update(flashcardDecks)
         .set({ cardCount: rows.length, sourceFileName: file.originalname, sourceSha256: sha, importedAt: new Date() })
-        .where(eq(flashcardDecks.id, deckId!))
-        .returning();
+        .where(eq(flashcardDecks.id, deckId!));
       await this.audit.log(
         {
           actorUserId: actor.userId,
@@ -121,9 +150,9 @@ export class AdminFlashcardsService {
         },
         tx,
       );
-      return { deck: deck!, removed: removed.length };
+      return { removed: removed.length };
     });
 
-    return { deck: result.deck, cards: rows.length, removed: result.removed, media: urlByName.size, warnings: parsed.warnings };
+    return { deck: await this.deck(deckId), cards: rows.length, removed: result.removed, media: urlByName.size, warnings: parsed.warnings };
   }
 }

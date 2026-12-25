@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { asc, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { courseChapters, courseEnrollments, courses, courseVideos, quizQuestions, quizzes } from '../../db/schema/index.js';
+import { courseChapters, courses, courseVideos, productEntitlements, products, quizQuestions, quizzes } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import { JobsService, QUEUES } from '../jobs/jobs.service.js';
 import { StorageProvider } from '../storage/storage.js';
@@ -13,11 +13,15 @@ import { videoKeys } from './video-transcoder.js';
 type Actor = { userId: string; ip: string | null };
 
 /** Money is bigint in the database; JSON gets a string (same as payments and wallet). */
-function courseView<T extends { priceRial: bigint | null }>(c: T) {
-  return { ...c, priceRial: c.priceRial?.toString() ?? null };
+function courseView<T extends { priceRial: bigint | null; salePriceRial: bigint | null }>(c: T) {
+  return { ...c, priceRial: c.priceRial?.toString() ?? null, salePriceRial: c.salePriceRial?.toString() ?? null };
 }
 
-/** Content admin: courses, chapters, video uploads (→ transcode job), quizzes, manual enrollment. */
+/**
+ * Content admin for video products (courses and Tebtube channels): chapters,
+ * video uploads (→ transcode job), quizzes, manual grants. Price, access mode,
+ * cover and sale window are edited in the catalog admin (ADR-0015).
+ */
 @Injectable()
 export class AdminCoursesService {
   constructor(
@@ -31,14 +35,26 @@ export class AdminCoursesService {
     return { actorUserId: a.userId, ip: a.ip };
   }
 
+  private courseRows() {
+    return this.db
+      .select({ ...getTableColumns(products), certificateThresholdPercent: courses.certificateThresholdPercent })
+      .from(products)
+      .innerJoin(courses, eq(courses.id, products.id));
+  }
+
+  private async one(id: string) {
+    const [course] = await this.courseRows().where(eq(products.id, id));
+    if (!course) throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
+    return course;
+  }
+
   async list() {
-    return (await this.db.select().from(courses).orderBy(desc(courses.createdAt))).map(courseView);
+    return (await this.courseRows().orderBy(desc(products.createdAt))).map(courseView);
   }
 
   /** Full tree for the editor, including videos that are still processing or failed. */
   async get(id: string) {
-    const [course] = await this.db.select().from(courses).where(eq(courses.id, id));
-    if (!course) throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
+    const course = await this.one(id);
     const chapters = await this.db.select().from(courseChapters).where(eq(courseChapters.courseId, id)).orderBy(asc(courseChapters.sortOrder));
     const ids = chapters.map((c) => c.id);
     const videos = ids.length ? await this.db.select().from(courseVideos).where(inArray(courseVideos.chapterId, ids)).orderBy(asc(courseVideos.sortOrder)) : [];
@@ -47,27 +63,46 @@ export class AdminCoursesService {
   }
 
   private clean(input: CourseInput) {
-    return { ...input, title: sanitizePlain(input.title), description: input.description ? sanitizeRichHtml(input.description) : null };
+    return {
+      slug: input.slug,
+      title: sanitizePlain(input.title),
+      description: input.description ? sanitizeRichHtml(input.description) : null,
+      isPublished: input.isPublished,
+    };
   }
 
   async create(input: CourseInput, actor: Actor) {
-    const [row] = await this.db.insert(courses).values(this.clean(input)).onConflictDoNothing().returning();
-    if (!row) throw new ApiError(HttpStatus.CONFLICT, 'COURSE_SLUG_EXISTS', 'دوره‌ای با این نشانی وجود دارد');
-    await this.audit.log({ ...this.who(actor), action: 'course.create', entityType: 'course', entityId: row.id, after: row });
+    const id = await this.db.transaction(async (tx) => {
+      const [p] = await tx.insert(products).values({ ...this.clean(input), kind: input.kind }).onConflictDoNothing().returning({ id: products.id });
+      if (!p) throw new ApiError(HttpStatus.CONFLICT, 'COURSE_SLUG_EXISTS', 'دوره‌ای با این نشانی وجود دارد');
+      await tx.insert(courses).values({ id: p.id, certificateThresholdPercent: input.certificateThresholdPercent });
+      return p.id;
+    });
+    const row = await this.one(id);
+    await this.audit.log({ ...this.who(actor), action: 'course.create', entityType: 'course', entityId: id, after: courseView(row) });
     return courseView(row);
   }
 
   async update(id: string, input: CourseInput, actor: Actor) {
-    const [before] = await this.db.select().from(courses).where(eq(courses.id, id));
-    if (!before) throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
-    const [after] = await this.db.update(courses).set(this.clean(input)).where(eq(courses.id, id)).returning();
-    await this.audit.log({ ...this.who(actor), action: 'course.update', entityType: 'course', entityId: id, before, after });
-    return courseView(after!);
+    const before = await this.one(id);
+    try {
+      await this.db.transaction(async (tx) => {
+        await tx.update(products).set({ ...this.clean(input), kind: input.kind, updatedAt: new Date() }).where(eq(products.id, id));
+        await tx.update(courses).set({ certificateThresholdPercent: input.certificateThresholdPercent, updatedAt: new Date() }).where(eq(courses.id, id));
+      });
+    } catch (e) {
+      if ((e as { cause?: { code?: string } }).cause?.code === '23505' || (e as { code?: string }).code === '23505') {
+        throw new ApiError(HttpStatus.CONFLICT, 'COURSE_SLUG_EXISTS', 'دوره‌ای با این نشانی وجود دارد');
+      }
+      throw e;
+    }
+    const after = await this.one(id);
+    await this.audit.log({ ...this.who(actor), action: 'course.update', entityType: 'course', entityId: id, before: courseView(before), after: courseView(after) });
+    return courseView(after);
   }
 
   async addChapter(courseId: string, title: string, sortOrder: number, actor: Actor) {
-    const [c] = await this.db.select({ id: courses.id }).from(courses).where(eq(courses.id, courseId));
-    if (!c) throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
+    await this.one(courseId);
     const [row] = await this.db.insert(courseChapters).values({ courseId, title: sanitizePlain(title), sortOrder }).returning();
     await this.audit.log({ ...this.who(actor), action: 'chapter.create', entityType: 'course_chapter', entityId: row!.id, after: row });
     return row!;
@@ -95,8 +130,7 @@ export class AdminCoursesService {
   }
 
   async addQuiz(courseId: string, input: QuizInput, actor: Actor) {
-    const [c] = await this.db.select({ id: courses.id }).from(courses).where(eq(courses.id, courseId));
-    if (!c) throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
+    await this.one(courseId);
     return this.db.transaction(async (tx) => {
       const maxScore = input.questions.reduce((s, q) => s + q.points, 0);
       const [quiz] = await tx
@@ -126,7 +160,12 @@ export class AdminCoursesService {
   }
 
   async enroll(courseId: string, userId: string, actor: Actor) {
-    await this.db.insert(courseEnrollments).values({ courseId, userId, source: 'admin_grant' }).onConflictDoNothing();
+    await this.one(courseId);
+    // A manual grant is permanent and replaces a time-limited purchase.
+    await this.db
+      .insert(productEntitlements)
+      .values({ productId: courseId, userId, source: 'admin_grant', endsAt: null })
+      .onConflictDoUpdate({ target: [productEntitlements.userId, productEntitlements.productId], set: { endsAt: null, updatedAt: new Date() } });
     await this.audit.log({ ...this.who(actor), action: 'course.enroll', entityType: 'course', entityId: courseId, after: { userId } });
     return { enrolled: true };
   }

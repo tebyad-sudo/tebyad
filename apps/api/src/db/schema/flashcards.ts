@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
   bigserial,
-  boolean,
   check,
   index,
   integer,
@@ -17,24 +16,20 @@ import {
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, updatedAt } from './_common.js';
 import { users } from './identity.js';
-import { accessSource } from './_enums.js';
+import { products } from './catalog.js';
 
 /**
  * Flashcards are imported from Anki (.apkg) and only reviewed by users; neither
  * users nor admins author cards in-app (DEC-035).
  */
 export const flashcardDecks = pgTable('flashcard_decks', {
-  id: id(),
-  title: text('title').notNull(),
-  description: text('description'),
+  /** Same id as the deck's product (title, cover, pricing, publish state live there). */
+  id: uuid('id')
+    .primaryKey()
+    .references(() => products.id),
   sourceFileName: text('source_file_name'),
   sourceSha256: text('source_sha256'),
   cardCount: integer('card_count').notNull().default(0),
-  isPublished: boolean('is_published').notNull().default(false),
-  /** Storage key of the cover image (legacy decks), null = default cover. */
-  /** URL path of the cover image, served by the API (e.g. /api/media/legacy/...). */
-  coverPath: text('cover_path'),
-  sortOrder: integer('sort_order').notNull().default(0),
   importedAt: timestamp('imported_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -137,17 +132,3 @@ export const flashcardDeckGroupItems = pgTable(
  * Permanent access to one deck without a subscription: decks bought one by one in
  * the previous system (DEC-060) or granted by an admin. Subscription still opens all decks.
  */
-export const flashcardDeckGrants = pgTable(
-  'flashcard_deck_grants',
-  {
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id),
-    deckId: uuid('deck_id')
-      .notNull()
-      .references(() => flashcardDecks.id, { onDelete: 'cascade' }),
-    source: accessSource('source').notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.userId, t.deckId] })],
-);

@@ -14,31 +14,21 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { createdAt, id, rial, updatedAt } from './_common.js';
+import { createdAt, id, updatedAt } from './_common.js';
 import { users } from './identity.js';
-import { payments } from './billing.js';
-import { accessSource } from './_enums.js';
+import { products } from './catalog.js';
 
 /** Course -> chapter -> video (DEC-041). */
-export const courses = pgTable(
-  'courses',
-  {
-    id: id(),
-    slug: text('slug').notNull(),
-    title: text('title').notNull(),
-    description: text('description'),
-    /** Null = only available through subscription. Relationship single course vs subscription is still open. */
-    priceRial: rial('price_rial'),
-    /** DEC-042: certificate needs total quiz score strictly above this percent. */
-    /** URL path of the cover image, served by the API (e.g. /api/media/legacy/...). */
-    coverPath: text('cover_path'),
-    certificateThresholdPercent: integer('certificate_threshold_percent').notNull().default(50),
-    isPublished: boolean('is_published').notNull().default(false),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [uniqueIndex('courses_slug_uq').on(t.slug)],
-);
+/** Course or «طب‌تیوب» channel content. Title, price, cover and publish state live on `products` (same id). */
+export const courses = pgTable('courses', {
+  id: uuid('id')
+    .primaryKey()
+    .references(() => products.id),
+  /** DEC-042: certificate needs total quiz score strictly above this percent. */
+  certificateThresholdPercent: integer('certificate_threshold_percent').notNull().default(50),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
 
 export const courseChapters = pgTable(
   'course_chapters',
@@ -133,22 +123,6 @@ export const quizAttempts = pgTable(
     submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('quiz_attempts_user_quiz_idx').on(t.userId, t.quizId)],
-);
-
-export const courseEnrollments = pgTable(
-  'course_enrollments',
-  {
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id),
-    courseId: uuid('course_id')
-      .notNull()
-      .references(() => courses.id),
-    source: accessSource('source').notNull(),
-    paymentId: uuid('payment_id').references(() => payments.id),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.userId, t.courseId] })],
 );
 
 /** Watch progress. A video is "completed" when the player reports it was watched to the end. */

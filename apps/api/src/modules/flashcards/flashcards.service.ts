@@ -3,7 +3,8 @@ import { type Sm2Grade, sm2DueDate, sm2Review, SM2_INITIAL, type Sm2State } from
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { flashcardDeckGroupItems, flashcardDeckGroups, flashcardDecks, flashcardReviewLogs, flashcardReviewStates, flashcards } from '../../db/schema/index.js';
+import { flashcardDeckGroupItems, flashcardDeckGroups, flashcardDecks, flashcardReviewLogs, flashcardReviewStates, flashcards, products } from '../../db/schema/index.js';
+import { AccessService } from '../common-access.js';
 import type { ReviewBatch } from './flashcards.schemas.js';
 
 /** A review may be stamped slightly in the future by a fast device clock. */
@@ -27,13 +28,18 @@ export interface CardState {
  */
 @Injectable()
 export class FlashcardsService {
-  constructor(@InjectDb() private readonly db: Db) {}
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly access: AccessService,
+  ) {}
 
   /**
    * Published decks with the caller's due/new counts (one query), the cover, the
-   * shelves each deck sits on and whether the caller owns it outright.
+   * shelves each deck sits on, whether the caller owns it outright and whether
+   * the caller may study it now (free, owned or covered by the active period).
    */
   async listDecks(userId: string) {
+    const active = await this.access.isActive(userId);
     const rows = await this.db.execute<{
       id: string;
       title: string;
@@ -43,19 +49,24 @@ export class FlashcardsService {
       due_count: number;
       new_count: number;
       owned: boolean;
+      can_use: boolean;
+      access_mode: string;
       group_ids: string[] | null;
     }>(sql`
-      SELECT d.id, d.title, d.description, d.cover_path, d.card_count,
+      SELECT d.id, p.title, p.description, p.cover_path, d.card_count, p.access_mode,
              count(*) FILTER (WHERE s.due_at <= now())::int AS due_count,
              count(*) FILTER (WHERE s.card_id IS NULL AND c.id IS NOT NULL)::int AS new_count,
-             EXISTS (SELECT 1 FROM flashcard_deck_grants g WHERE g.deck_id = d.id AND g.user_id = ${userId}) AS owned,
+             EXISTS (SELECT 1 FROM product_entitlements e WHERE e.product_id = d.id AND e.user_id = ${userId}
+                     AND (e.ends_at IS NULL OR e.ends_at > now())) AS owned,
+             ${this.access.usableSql(userId, active, sql`d.id`)} AS can_use,
              (SELECT array_agg(gi.group_id) FROM flashcard_deck_group_items gi WHERE gi.deck_id = d.id) AS group_ids
       FROM flashcard_decks d
+      JOIN products p ON p.id = d.id
       LEFT JOIN flashcards c ON c.deck_id = d.id
       LEFT JOIN flashcard_review_states s ON s.card_id = c.id AND s.user_id = ${userId}
-      WHERE d.is_published
-      GROUP BY d.id
-      ORDER BY d.sort_order, d.title`);
+      WHERE p.is_published AND p.deleted_at IS NULL
+      GROUP BY d.id, p.id
+      ORDER BY p.sort_order, p.title`);
     return rows.rows.map((r) => ({
       id: r.id,
       title: r.title,
@@ -65,6 +76,8 @@ export class FlashcardsService {
       dueCount: r.due_count,
       newCount: r.new_count,
       owned: r.owned,
+      canUse: r.can_use,
+      accessMode: r.access_mode,
       groupIds: r.group_ids ?? [],
     }));
   }
@@ -75,8 +88,8 @@ export class FlashcardsService {
     const items = await this.db
       .select({ groupId: flashcardDeckGroupItems.groupId, deckId: flashcardDeckGroupItems.deckId })
       .from(flashcardDeckGroupItems)
-      .innerJoin(flashcardDecks, eq(flashcardDecks.id, flashcardDeckGroupItems.deckId))
-      .where(eq(flashcardDecks.isPublished, true))
+      .innerJoin(products, eq(products.id, flashcardDeckGroupItems.deckId))
+      .where(and(eq(products.isPublished, true), isNull(products.deletedAt)))
       .orderBy(asc(flashcardDeckGroupItems.sortOrder));
     return groups.map((g) => ({
       id: g.id,
@@ -88,9 +101,10 @@ export class FlashcardsService {
 
   private async publishedDeck(deckId: string) {
     const [deck] = await this.db
-      .select({ id: flashcardDecks.id, title: flashcardDecks.title })
+      .select({ id: flashcardDecks.id, title: products.title })
       .from(flashcardDecks)
-      .where(and(eq(flashcardDecks.id, deckId), eq(flashcardDecks.isPublished, true)));
+      .innerJoin(products, eq(products.id, flashcardDecks.id))
+      .where(and(eq(flashcardDecks.id, deckId), eq(products.isPublished, true)));
     if (!deck) throw new ApiError(HttpStatus.NOT_FOUND, 'DECK_NOT_FOUND', 'دسته کارت پیدا نشد');
     return deck;
   }
@@ -171,19 +185,20 @@ export class FlashcardsService {
    * Uploads a batch of reviews (from one session or from offline storage).
    * Idempotent: a `clientReviewId` already stored is skipped.
    */
-  async syncReviews(userId: string, batch: ReviewBatch, onlyDecks: string[] | null = null) {
+  async syncReviews(userId: string, batch: ReviewBatch) {
+    const active = await this.access.isActive(userId);
     const cardIds = [...new Set(batch.reviews.map((r) => r.cardId))];
     return this.db.transaction(async (tx) => {
       const known = await tx
         .select({ id: flashcards.id })
         .from(flashcards)
-        .innerJoin(flashcardDecks, eq(flashcardDecks.id, flashcards.deckId))
+        .innerJoin(products, eq(products.id, flashcards.deckId))
         .where(
           and(
             inArray(flashcards.id, cardIds),
-            eq(flashcardDecks.isPublished, true),
-            // Without an active period, only reviews of owned decks are accepted.
-            onlyDecks ? inArray(flashcards.deckId, onlyDecks) : undefined,
+            eq(products.isPublished, true),
+            // Only reviews of decks the caller may use now (free, owned, or covered by the period).
+            this.access.usableSql(userId, active, flashcards.deckId),
           ),
         );
       const knownIds = new Set(known.map((k) => k.id));

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { ENV, type Env } from '../../config/env.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
-import { certificates, courses, users } from '../../db/schema/index.js';
+import { certificates, products, users } from '../../db/schema/index.js';
 import { StorageProvider } from '../storage/storage.js';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -49,9 +49,9 @@ export class GotenbergCertificateRenderer extends CertificateRenderer {
   async render(certificateId: string): Promise<void> {
     if (!this.env.GOTENBERG_URL) return;
     const [row] = await this.db
-      .select({ c: certificates, course: courses.title, firstName: users.firstName, lastName: users.lastName })
+      .select({ c: certificates, course: products.title, firstName: users.firstName, lastName: users.lastName })
       .from(certificates)
-      .innerJoin(courses, eq(courses.id, certificates.courseId))
+      .innerJoin(products, eq(products.id, certificates.courseId))
       .innerJoin(users, eq(users.id, certificates.userId))
       .where(eq(certificates.id, certificateId));
     if (!row) throw new Error(`certificate ${certificateId} not found`);

@@ -11,6 +11,13 @@ export const checkoutSchema = z.discriminatedUnion('purpose', [
     /** Pay the whole amount from the wallet (DEC-052). Partial wallet payment is not supported yet. */
     useWallet: z.boolean().default(false),
   }),
+  z.object({
+    /** A single product: course, channel, podcast, book or deck (ADR-0015). */
+    purpose: z.literal('product'),
+    productId: z.uuid(),
+    discountCode: z.string().trim().min(1).max(64).optional(),
+    useWallet: z.boolean().default(false),
+  }),
   z.object({ purpose: z.literal('wallet_topup'), amountRial: rialString }),
 ]);
 export type CheckoutDto = z.infer<typeof checkoutSchema>;

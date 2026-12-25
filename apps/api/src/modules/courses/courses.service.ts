@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { evaluateCertificate } from '@tebyad/shared';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import { hmac } from '../../common/crypto.js';
 import { hlsLinkSignature } from './hls-link.js';
 import { ApiError } from '../../common/errors.js';
@@ -10,8 +10,8 @@ import { InjectDb, type Db } from '../../db/database.module.js';
 import {
   certificates,
   courseChapters,
-  courseEnrollments,
   courses,
+  products,
   courseVideos,
   quizAttempts,
   quizQuestions,
@@ -19,8 +19,11 @@ import {
   users,
   videoProgress,
 } from '../../db/schema/index.js';
-import { UsersService } from '../users/users.service.js';
+import { AccessService } from '../common-access.js';
 import { CertificateRenderer } from './certificate-renderer.js';
+
+/** Products whose content is chapters of videos (a course, or a Tebtube channel). */
+const VIDEO_KINDS = ['course', 'channel'] as const;
 
 /** Extra seconds allowed per progress report beyond wall-clock time (network jitter). */
 const PROGRESS_SLACK_SECONDS = 5;
@@ -29,9 +32,8 @@ const PROGRESS_SLACK_SECONDS = 5;
  * Learner side of courses (DEC-040..044): catalogue, playback links, watch
  * progress, quizzes and certificates.
  *
- * Access to a course = active subscription OR an enrollment for that course.
- * Whether single courses are sold separately is still open; enrollments already
- * support it (source purchase/admin_grant).
+ * A course is a product of kind 'course' (ADR-0015): title, slug, cover, price and
+ * access mode live on `products`; who may watch is AccessService.productAccess.
  */
 @Injectable()
 export class CoursesService {
@@ -40,45 +42,45 @@ export class CoursesService {
   constructor(
     @InjectDb() private readonly db: Db,
     @Inject(ENV) private readonly env: Env,
-    private readonly users: UsersService,
+    private readonly access: AccessService,
     private readonly renderer: CertificateRenderer,
   ) {}
 
   list() {
     return this.db
-      .select({ id: courses.id, slug: courses.slug, title: courses.title, description: courses.description, coverUrl: courses.coverPath })
-      .from(courses)
-      .where(eq(courses.isPublished, true))
-      .orderBy(asc(courses.title));
+      .select({ id: products.id, slug: products.slug, title: products.title, description: products.description, coverUrl: products.coverPath })
+      .from(products)
+      .where(and(inArray(products.kind, VIDEO_KINDS), eq(products.isPublished, true), isNull(products.deletedAt)))
+      .orderBy(asc(products.sortOrder), asc(products.title));
   }
 
-  private async publishedCourse(by: { id?: string; slug?: string }) {
+  /**
+   * A published course. A soft-deleted one stays reachable only for users who own
+   * it (DEC-066: removing a product from the shop never takes it from buyers).
+   */
+  private async publishedCourse(userId: string, by: { id?: string; slug?: string }) {
     const [c] = await this.db
-      .select()
-      .from(courses)
-      .where(and(by.id ? eq(courses.id, by.id) : eq(courses.slug, by.slug!), eq(courses.isPublished, true)));
-    if (!c) throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
+      .select({ ...getTableColumns(products), certificateThresholdPercent: courses.certificateThresholdPercent })
+      .from(products)
+      .innerJoin(courses, eq(courses.id, products.id))
+      .where(and(inArray(products.kind, VIDEO_KINDS), by.id ? eq(products.id, by.id) : eq(products.slug, by.slug!), eq(products.isPublished, true)));
+    if (!c || (c.deletedAt && (await this.access.productAccess(userId, c.id)).reason !== 'owned')) {
+      throw new ApiError(HttpStatus.NOT_FOUND, 'COURSE_NOT_FOUND', 'دوره پیدا نشد');
+    }
     return c;
   }
 
   async hasAccess(userId: string, courseId: string): Promise<boolean> {
-    const [enrolled] = await this.db
-      .select({ u: courseEnrollments.userId })
-      .from(courseEnrollments)
-      .where(and(eq(courseEnrollments.userId, userId), eq(courseEnrollments.courseId, courseId)));
-    if (enrolled) return true;
-    return (await this.users.currentAccess(userId)).active;
+    return (await this.access.productAccess(userId, courseId)).canUse;
   }
 
   private async requireAccess(userId: string, courseId: string) {
-    if (!(await this.hasAccess(userId, courseId))) {
-      throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'SUBSCRIPTION_REQUIRED', 'برای مشاهده این دوره اشتراک فعال لازم است');
-    }
+    await this.access.requireProduct(userId, courseId);
   }
 
   /** Course page: chapters → videos (ready only) and quizzes, with the caller's progress. */
   async detail(userId: string, slug: string) {
-    const course = await this.publishedCourse({ slug });
+    const course = await this.publishedCourse(userId, { slug });
     const chapters = await this.db
       .select({ id: courseChapters.id, title: courseChapters.title })
       .from(courseChapters)
@@ -133,11 +135,11 @@ export class CoursesService {
 
   private async videoWithCourse(videoId: string) {
     const [row] = await this.db
-      .select({ video: courseVideos, courseId: courses.id })
+      .select({ video: courseVideos, courseId: products.id })
       .from(courseVideos)
       .innerJoin(courseChapters, eq(courseChapters.id, courseVideos.chapterId))
-      .innerJoin(courses, eq(courses.id, courseChapters.courseId))
-      .where(and(eq(courseVideos.id, videoId), eq(courses.isPublished, true)));
+      .innerJoin(products, eq(products.id, courseChapters.courseId))
+      .where(and(eq(courseVideos.id, videoId), eq(products.isPublished, true)));
     if (!row || row.video.status !== 'ready') throw new ApiError(HttpStatus.NOT_FOUND, 'VIDEO_NOT_FOUND', 'ویدیو پیدا نشد');
     return row;
   }
@@ -219,8 +221,8 @@ export class CoursesService {
     const [q] = await this.db
       .select({ quiz: quizzes })
       .from(quizzes)
-      .innerJoin(courses, eq(courses.id, quizzes.courseId))
-      .where(and(eq(quizzes.id, quizId), eq(courses.isPublished, true)));
+      .innerJoin(products, eq(products.id, quizzes.courseId))
+      .where(and(eq(quizzes.id, quizId), eq(products.isPublished, true)));
     if (!q) throw new ApiError(HttpStatus.NOT_FOUND, 'QUIZ_NOT_FOUND', 'آزمونک پیدا نشد');
     return q.quiz;
   }
@@ -261,7 +263,7 @@ export class CoursesService {
   // ------------------------------------------------------------ certificates
 
   async certificateStatus(userId: string, courseId: string) {
-    const course = await this.publishedCourse({ id: courseId });
+    const course = await this.publishedCourse(userId, { id: courseId });
     const quizRows = await this.db.select({ quizId: quizzes.id, maxScore: quizzes.maxScore }).from(quizzes).where(eq(quizzes.courseId, courseId));
     const attempts =
       quizRows.length === 0
@@ -322,9 +324,9 @@ export class CoursesService {
   /** Public verification by serial (printed on the PDF). Shows only what the certificate shows. */
   async verify(serial: string) {
     const [row] = await this.db
-      .select({ serial: certificates.serial, issuedAt: certificates.issuedAt, scorePercent: certificates.scorePercent, course: courses.title, firstName: users.firstName, lastName: users.lastName })
+      .select({ serial: certificates.serial, issuedAt: certificates.issuedAt, scorePercent: certificates.scorePercent, course: products.title, firstName: users.firstName, lastName: users.lastName })
       .from(certificates)
-      .innerJoin(courses, eq(courses.id, certificates.courseId))
+      .innerJoin(products, eq(products.id, certificates.courseId))
       .innerJoin(users, eq(users.id, certificates.userId))
       .where(eq(certificates.serial, serial));
     if (!row) throw new ApiError(HttpStatus.NOT_FOUND, 'CERTIFICATE_NOT_FOUND', 'گواهی با این شماره پیدا نشد');

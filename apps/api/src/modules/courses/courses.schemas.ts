@@ -14,6 +14,8 @@ export const courseSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]{2,80}$/),
   title: z.string().trim().min(1).max(200),
   description: z.string().max(20_000).nullable().optional(),
+  /** 'channel' = a Tebtube channel; same chapters/videos structure as a course. */
+  kind: z.enum(['course', 'channel']).default('course'),
   certificateThresholdPercent: z.number().int().min(0).max(100).default(50),
   isPublished: z.boolean().default(false),
 });

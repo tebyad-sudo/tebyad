@@ -303,12 +303,19 @@ export class LegacyImporter {
       const description = cleanText(d.Disc) ? sanitizePlain(String(d.Disc)) : null;
       const cover = legacyMediaPath(d.Pic ?? d.PicUrl);
       if (cover) this.media.add(cover);
-      const values = { title, description, coverPath: cover ? legacyMediaUrl(cover) : null, sortOrder: i, isPublished: true, sourceFileName: 'legacy', importedAt: this.now };
+      const product = { title, description, coverPath: cover ? legacyMediaUrl(cover) : null, sortOrder: i, isPublished: true, updatedAt: this.now };
       let deckId = this.mapped('courses', id, 'flashcard_deck');
-      if (deckId) await this.db.update(s.flashcardDecks).set(values).where(eq(s.flashcardDecks.id, deckId));
-      else {
-        const [row] = await this.db.insert(s.flashcardDecks).values(values).returning({ id: s.flashcardDecks.id });
+      if (deckId) {
+        await this.db.update(s.products).set(product).where(eq(s.products.id, deckId));
+        await this.db.update(s.flashcardDecks).set({ importedAt: this.now }).where(eq(s.flashcardDecks.id, deckId));
+      } else {
+        const [row] = await this.db
+          .insert(s.products)
+          .values({ ...product, kind: 'flashcard_deck', slug: `fc-${id.slice(-8)}`, accessMode: 'subscription' })
+          .onConflictDoUpdate({ target: s.products.slug, set: product })
+          .returning({ id: s.products.id });
         deckId = row!.id;
+        await this.db.insert(s.flashcardDecks).values({ id: deckId, sourceFileName: 'legacy', importedAt: this.now }).onConflictDoNothing();
         await this.remember('courses', id, 'flashcard_deck', deckId);
       }
       deckIds.set(id, deckId);
@@ -393,13 +400,28 @@ export class LegacyImporter {
   // ---------------------------------------------------------------- videos
 
   private async upsertCourse(collection: string, id: string, v: { slug: string; title: string; description: string | null; priceRial: bigint | null; cover: string | null }) {
-    const values = { slug: v.slug, title: v.title, description: v.description, priceRial: v.priceRial, coverPath: v.cover ? legacyMediaUrl(v.cover) : null };
+    // A priced legacy course stays sellable on its own and is also covered by the subscription.
+    const values = {
+      kind: collection === 'chvideos' ? ('channel' as const) : ('course' as const),
+      slug: v.slug,
+      title: v.title,
+      description: v.description,
+      priceRial: v.priceRial,
+      accessMode: v.priceRial === null ? ('subscription' as const) : ('subscription_or_purchase' as const),
+      coverPath: v.cover ? legacyMediaUrl(v.cover) : null,
+      updatedAt: this.now,
+    };
     let courseId = this.mapped(collection, id, 'course');
-    if (courseId) await this.db.update(s.courses).set(values).where(eq(s.courses.id, courseId));
+    if (courseId) await this.db.update(s.products).set(values).where(eq(s.products.id, courseId));
     else {
       // Unpublished until the video files are transferred and transcoded (legacy-media).
-      const [row] = await this.db.insert(s.courses).values({ ...values, isPublished: false }).onConflictDoUpdate({ target: s.courses.slug, set: values }).returning({ id: s.courses.id });
+      const [row] = await this.db
+        .insert(s.products)
+        .values({ ...values, isPublished: false })
+        .onConflictDoUpdate({ target: s.products.slug, set: values })
+        .returning({ id: s.products.id });
       courseId = row!.id;
+      await this.db.insert(s.courses).values({ id: courseId }).onConflictDoNothing();
       await this.remember(collection, id, 'course', courseId);
     }
     let [chapter] = await this.db.select({ id: s.courseChapters.id }).from(s.courseChapters).where(eq(s.courseChapters.courseId, courseId)).limit(1);

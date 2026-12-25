@@ -9,6 +9,7 @@ import type { Pool } from 'pg';
 import { AuditModule } from './modules/audit/audit.service.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AssistantModule } from './modules/assistant/assistant.module.js';
+import { CatalogModule } from './modules/catalog/catalog.module.js';
 import { CalculatorsModule } from './modules/calculators/calculators.module.js';
 import { MonitoringModule } from './modules/monitoring/monitoring.module.js';
 import { JobsModule } from './modules/jobs/jobs.service.js';
@@ -62,6 +63,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     FlashcardsModule,
     PaymentsModule,
     CoursesModule,
+    CatalogModule,
     NotificationsModule,
     SupportModule,
     MaintenanceModule,

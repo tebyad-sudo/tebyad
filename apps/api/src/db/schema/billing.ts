@@ -14,7 +14,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, rial, updatedAt } from './_common.js';
 import { users } from './identity.js';
-import { courses } from './courses.js';
+import { products } from './catalog.js';
 import { accessSource } from './_enums.js';
 
 /** Plans are defined by admins with price and duration (DEC-055). */
@@ -103,7 +103,7 @@ export const discountCodes = pgTable(
   ],
 );
 
-export const paymentPurpose = pgEnum('payment_purpose', ['subscription', 'course', 'wallet_topup']);
+export const paymentPurpose = pgEnum('payment_purpose', ['subscription', 'course', 'wallet_topup', 'product']);
 export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'cancelled']);
 
 /**
@@ -120,7 +120,8 @@ export const payments = pgTable(
     purpose: paymentPurpose('purpose').notNull(),
     planId: uuid('plan_id').references(() => subscriptionPlans.id),
     planPriceId: uuid('plan_price_id').references(() => planPrices.id),
-    courseId: uuid('course_id').references(() => courses.id),
+    /** Product bought (purpose = product). Purpose `course` is unused since 0.5.0 (kept: enum values cannot be dropped). */
+    productId: uuid('product_id').references(() => products.id),
     amountRial: rial('amount_rial').notNull(),
     discountRial: rial('discount_rial').notNull().default(sql`0`),
     discountCodeId: uuid('discount_code_id').references(() => discountCodes.id),
@@ -144,9 +145,9 @@ export const payments = pgTable(
     check('payment_amount_nonnegative', sql`${t.amountRial} >= 0 AND ${t.discountRial} >= 0`),
     check(
       'payment_item_matches_purpose',
-      sql`(${t.purpose} = 'subscription' AND ${t.planId} IS NOT NULL AND ${t.courseId} IS NULL)
-       OR (${t.purpose} = 'course' AND ${t.courseId} IS NOT NULL AND ${t.planId} IS NULL)
-       OR (${t.purpose} = 'wallet_topup' AND ${t.planId} IS NULL AND ${t.courseId} IS NULL)`,
+      sql`(${t.purpose}::text = 'subscription' AND ${t.planId} IS NOT NULL AND ${t.productId} IS NULL)
+       OR (${t.purpose}::text = 'product' AND ${t.productId} IS NOT NULL AND ${t.planId} IS NULL)
+       OR (${t.purpose}::text = 'wallet_topup' AND ${t.planId} IS NULL AND ${t.productId} IS NULL)`,
     ),
   ],
 );

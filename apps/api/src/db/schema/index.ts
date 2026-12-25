@@ -11,3 +11,4 @@ export * from './legacy.js';
 export * from './ops.js';
 export * from './assistant.js';
 export * from './settings.js';
+export * from './catalog.js';

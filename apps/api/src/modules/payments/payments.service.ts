@@ -9,17 +9,27 @@ import {
   discountRedemptions,
   payments,
   planPrices,
+  productEntitlements,
+  products,
   subscriptionPeriods,
   subscriptionPlans,
   users,
   utmTouches,
 } from '../../db/schema/index.js';
+import { effectivePriceRial, extendAccess } from '../catalog/pricing.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { LedgerService, type Tx } from '../wallet/ledger.service.js';
 import { PaymentGateway } from './gateway.js';
 import type { CheckoutDto } from './payments.schemas.js';
 
 type Payment = typeof payments.$inferSelect;
+
+/** Ledger accounts per purchase type. course_revenue holds every single-product sale (ADR-0015). */
+function revenueFor(purpose: Payment['purpose']) {
+  return purpose === 'subscription'
+    ? ({ revenueAccount: 'subscription_revenue', kind: 'subscription_purchase' } as const)
+    : ({ revenueAccount: 'course_revenue', kind: 'course_purchase' } as const);
+}
 
 export interface CheckoutResult {
   paymentId: string;
@@ -35,7 +45,9 @@ export interface CheckoutResult {
  * Purchases (DEC-050..055).
  *
  * Money rules:
- * - Prices come from the server (plan_prices), never from the client.
+ * - Prices come from the server (plan_prices, products), never from the client.
+ *   A product's sale price is frozen into the payment at checkout, so a sale that
+ *   ends while the user is at the gateway does not change what they pay.
  * - A discount code is locked (FOR UPDATE) while its uses are counted, so two
  *   concurrent checkouts cannot exceed `max_uses`. Pending payments hold a use
  *   until they expire (PAYMENT_PENDING_TTL_MINUTES).
@@ -89,20 +101,24 @@ export class PaymentsService {
         return p!;
       }
 
-      const { plan, price } = await this.currentPlanPrice(tx, dto.planId);
+      const item =
+        dto.purpose === 'product'
+          ? { kind: 'product' as const, ...(await this.sellableProduct(tx, userId, dto.productId)) }
+          : { kind: 'subscription' as const, ...(await this.currentPlanPrice(tx, dto.planId)) };
+      const listRial = item.kind === 'product' ? item.priceRial : item.price.priceRial;
       const discount = dto.discountCode ? await this.reserveDiscount(tx, userId, dto.discountCode) : null;
-      const discountRial = discount ? discountFor(price.priceRial, discount) : 0n;
-      const payable = price.priceRial - discountRial;
+      const discountRial = discount ? discountFor(listRial, discount) : 0n;
+      const payable = listRial - discountRial;
       const via = payable === 0n ? 'none' : dto.useWallet ? 'wallet' : this.gateway.name;
 
       const [p] = await tx
         .insert(payments)
         .values({
           userId,
-          purpose: 'subscription',
-          planId: plan.id,
-          planPriceId: price.id,
-          amountRial: price.priceRial,
+          ...(item.kind === 'product'
+            ? { purpose: 'product' as const, productId: item.productId }
+            : { purpose: 'subscription' as const, planId: item.plan.id, planPriceId: item.price.id }),
+          amountRial: listRial,
           discountRial,
           discountCodeId: discount?.id ?? null,
           gateway: via,
@@ -114,7 +130,13 @@ export class PaymentsService {
 
       if (via === 'wallet') {
         await this.ledger.spend(
-          { userId, amountRial: payable, revenueAccount: 'subscription_revenue', kind: 'subscription_purchase', idempotencyKey: `payment:${p!.id}`, paymentId: p!.id },
+          {
+            userId,
+            amountRial: payable,
+            ...revenueFor(p!.purpose),
+            idempotencyKey: `payment:${p!.id}`,
+            paymentId: p!.id,
+          },
           tx,
         );
       }
@@ -130,7 +152,7 @@ export class PaymentsService {
       const res = await this.gateway.request({
         paymentId: created.id,
         amountRial: created.amountRial - created.discountRial,
-        description: created.purpose === 'wallet_topup' ? 'شارژ کیف پول طبیاد' : 'خرید اشتراک طبیاد',
+        description: created.purpose === 'wallet_topup' ? 'شارژ کیف پول طبیاد' : created.purpose === 'product' ? 'خرید محتوای طبیاد' : 'خرید اشتراک طبیاد',
         callbackUrl: this.callbackUrl(),
         mobile: user!.mobile,
       });
@@ -204,10 +226,11 @@ export class PaymentsService {
           tx,
         );
       } else {
-        const revenue = await this.ledger.systemAccountId('subscription_revenue', tx);
+        const { revenueAccount, kind } = revenueFor(p.purpose);
+        const revenue = await this.ledger.systemAccountId(revenueAccount, tx);
         await this.ledger.post(
           {
-            kind: 'subscription_purchase',
+            kind,
             idempotencyKey: `payment:${p.id}`,
             paymentId: p.id,
             lines: [
@@ -279,6 +302,29 @@ export class PaymentsService {
     return row;
   }
 
+  /**
+   * A product the user may buy now, with the price to charge (sale price inside
+   * its window). Free and subscription-only products are not sold one by one,
+   * and a permanent owner cannot buy again; a time-limited owner may renew.
+   */
+  private async sellableProduct(tx: Tx, userId: string, productId: string) {
+    const [prod] = await tx
+      .select()
+      .from(products)
+      .where(and(eq(products.id, productId), eq(products.isPublished, true), isNull(products.deletedAt)));
+    if (!prod) throw new ApiError(HttpStatus.NOT_FOUND, 'PRODUCT_NOT_FOUND', 'محصول پیدا نشد');
+    const priceRial = effectivePriceRial(prod, new Date());
+    if ((prod.accessMode !== 'purchase' && prod.accessMode !== 'subscription_or_purchase') || priceRial === null) {
+      throw new ApiError(HttpStatus.CONFLICT, 'NOT_FOR_SALE', 'این محصول جداگانه فروخته نمی‌شود');
+    }
+    const [own] = await tx
+      .select({ endsAt: productEntitlements.endsAt })
+      .from(productEntitlements)
+      .where(and(eq(productEntitlements.userId, userId), eq(productEntitlements.productId, productId)));
+    if (own && own.endsAt === null) throw new ApiError(HttpStatus.CONFLICT, 'ALREADY_OWNED', 'این محصول را قبلاً خریده‌اید');
+    return { productId: prod.id, priceRial };
+  }
+
   /** Validates a code and locks it until the transaction ends. */
   private async reserveDiscount(tx: Tx, userId: string, code: string) {
     const rows = await tx.execute<{ id: string }>(
@@ -339,6 +385,24 @@ export class PaymentsService {
         endsAt: new Date(startsAt.getTime() + plan!.durationDays * 86_400_000),
         paymentId: p.id,
       });
+    }
+    if (p.purpose === 'product') {
+      // Lock the user's row for this product so two payments settling together both count.
+      const own = await tx.execute<{ ends_at: Date | null }>(
+        sql`SELECT ends_at FROM ${productEntitlements} WHERE user_id = ${p.userId} AND product_id = ${p.productId} FOR UPDATE`,
+      );
+      const [prod] = await tx.select({ accessDays: products.accessDays }).from(products).where(eq(products.id, p.productId!));
+      const now = new Date();
+      const current = own.rows[0] ? { endsAt: own.rows[0].ends_at === null ? null : new Date(own.rows[0].ends_at) } : null;
+      const endsAt = extendAccess(current, prod!.accessDays, now);
+      const source = p.gateway === 'wallet' ? 'wallet_purchase' : 'purchase';
+      await tx
+        .insert(productEntitlements)
+        .values({ userId: p.userId, productId: p.productId!, source, paymentId: p.id, startsAt: now, endsAt })
+        .onConflictDoUpdate({
+          target: [productEntitlements.userId, productEntitlements.productId],
+          set: { source, paymentId: p.id, endsAt, updatedAt: now },
+        });
     }
     return paid!;
   }

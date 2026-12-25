@@ -155,7 +155,7 @@ describe('legacy import (e2e, fake data)', () => {
     const groups = await http().get('/api/flashcards/groups').set(bearer(token)).expect(200);
     expect(groups.body.find((g: { title: string }) => g.title === 'قفسه نمونه').deckIds).toHaveLength(2);
 
-    const enrolled = await db.execute(sql`SELECT count(*)::int AS n FROM course_enrollments WHERE user_id = ${res.body.user.id} AND source = 'legacy_import'`);
+    const enrolled = await db.execute(sql`SELECT count(*)::int AS n FROM product_entitlements e JOIN products p ON p.id = e.product_id WHERE e.user_id = ${res.body.user.id} AND e.source = 'legacy_import' AND p.kind IN ('course', 'channel')`);
     expect(enrolled.rows[0]).toEqual({ n: 1 });
   });
 
@@ -180,7 +180,7 @@ describe('legacy import (e2e, fake data)', () => {
     const legacy = await db.execute(sql`SELECT count(*)::int AS n FROM subscription_periods WHERE user_id = ${lapsedUser.user.id} AND source = 'legacy_import'`);
     expect(legacy.rows[0]).toEqual({ n: 0 });
     const old = (await login(app, already)).body;
-    const grants = await db.execute(sql`SELECT count(*)::int AS n FROM flashcard_deck_grants WHERE user_id = ${old.user.id}`);
+    const grants = await db.execute(sql`SELECT count(*)::int AS n FROM product_entitlements e JOIN products p ON p.id = e.product_id WHERE e.user_id = ${old.user.id} AND p.kind = 'flashcard_deck'`);
     expect(grants.rows[0]).toEqual({ n: 1 });
   });
 
@@ -206,13 +206,13 @@ describe('legacy import (e2e, fake data)', () => {
       ['awaiting_source', true, 750],
       ['awaiting_source', false, 600],
     ]);
-    await db.execute(sql`UPDATE courses SET is_published = true WHERE id = ${courseId}`);
+    await db.execute(sql`UPDATE products SET is_published = true WHERE id = ${courseId}`);
     await db.execute(sql`UPDATE course_videos SET status = 'ready', hls_path = 'x' WHERE id IN (${vids.rows[0]!.id}, ${vids.rows[1]!.id})`);
     const stranger = (await login(app, fakeMobile())).body;
     await db.execute(sql`UPDATE subscription_periods SET ends_at = now() - interval '1 second', starts_at = now() - interval '2 days' WHERE user_id = ${stranger.user.id}`);
     await http().post(`/api/videos/${vids.rows[0]!.id}/playback`).set(bearer(stranger.token)).expect(200);
     await http().post(`/api/videos/${vids.rows[1]!.id}/playback`).set(bearer(stranger.token)).expect(402);
-    await db.execute(sql`UPDATE courses SET is_published = false WHERE id = ${courseId}`);
+    await db.execute(sql`UPDATE products SET is_published = false WHERE id = ${courseId}`);
 
     // Imported prices are bigint: the admin list must still serialize (price as a Rial string).
     const content = await loginAsAdmin(app, ['content_admin']);

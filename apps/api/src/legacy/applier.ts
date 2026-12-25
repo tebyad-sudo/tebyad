@@ -76,14 +76,10 @@ export class LegacyApplier {
           }
           break;
         case 'flashcard_deck':
-          if (p.targetId) {
-            await tx.insert(s.flashcardDeckGrants).values({ userId, deckId: p.targetId, source: 'legacy_import' }).onConflictDoNothing();
-            done = true;
-          }
-          break;
         case 'course':
+          // Old purchases of a deck or course are permanent (ADR-0014, ADR-0015).
           if (p.targetId) {
-            await tx.insert(s.courseEnrollments).values({ userId, courseId: p.targetId, source: 'legacy_import' }).onConflictDoNothing();
+            await tx.insert(s.productEntitlements).values({ userId, productId: p.targetId, source: 'legacy_import', endsAt: null }).onConflictDoNothing();
             done = true;
           }
           break;
