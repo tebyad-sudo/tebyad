@@ -49,7 +49,14 @@ export class KpiService {
   async dashboard(roles: string[], from: Date, to: Date) {
     const sections = this.sectionsFor(roles);
     const out: Partial<Record<KpiSection, Kpi[]>> = {};
-    for (const s of sections) out[s] = await this[s](from, to);
+    const compute: Record<KpiSection, () => Promise<Kpi[]>> = {
+      finance: () => this.finance(from, to),
+      marketing: () => this.marketing(from, to),
+      product: () => this.product(from, to),
+      support: () => this.support(from, to),
+      tech: () => this.tech(from, to),
+    };
+    for (const s of sections) out[s] = await compute[s]();
     return { from, to, sections: out };
   }
 

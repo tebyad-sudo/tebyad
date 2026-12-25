@@ -30,7 +30,7 @@ export async function readExcelRows<K extends string>(buffer: Buffer, columns: R
   }
   const [header, ...body] = data;
   if (!header) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'EXCEL_EMPTY', 'فایل اکسل خالی است');
-  const norm = (s: unknown) => normalizePersian(String(s ?? '')).replace(/[\s_\-]+/g, '').toLowerCase();
+  const norm = (s: unknown) => normalizePersian(String(s ?? '')).replace(/[\s_-]+/g, '').toLowerCase();
   const lookup = new Map<string, K>();
   for (const [key, names] of Object.entries(columns) as [K, string[]][]) for (const n of [key, ...names]) lookup.set(norm(n), key);
   const keys = header.map((h) => lookup.get(norm(h)) ?? null);
