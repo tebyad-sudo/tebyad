@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens: brand palette of the reference spec §7.1 (primary #0043C6, accent
+ * #00C2FF, success #023617/#00B149, danger #4F1820/#991029). Light and dark mode follow
+ * the system unless the user picks one in the account settings (html[data-theme]).
+ * Text colours keep WCAG AA contrast on their background.
+ * RTL-first: use logical utilities (ms-*, me-*, ps-*, pe-*, start-*, end-*).
+ */
+:root {
+  --background: #f5f7fb;
+  --surface: #ffffff;
+  --foreground: #141a29;
+  --muted: #56607a;
+  --border: #e1e6f0;
+  --brand: #0043c6;
+  --brand-contrast: #ffffff;
+  --accent: #00c2ff;
+  --danger: #991029;
+  --danger-strong: #4f1820;
+  --success: #023617;
+  --success-soft: #00b149;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-brand: var(--brand);
+  --color-brand-contrast: var(--brand-contrast);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --font-sans: "Vazirmatn Variable", Tahoma, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #0b1020;
+    --surface: #131a2e;
+    --foreground: #e8ecf6;
+    --muted: #9aa5bf;
+    --border: #263152;
+    --brand: #6e9bff;
+    --brand-contrast: #0b1020;
+    --danger: #ff7a8f;
+    --success: #3ddc84;
+  }
+}
+:root[data-theme="dark"] {
+  --background: #0b1020;
+  --surface: #131a2e;
+  --foreground: #e8ecf6;
+  --muted: #9aa5bf;
+  --border: #263152;
+  --brand: #6e9bff;
+  --brand-contrast: #0b1020;
+  --danger: #ff7a8f;
+  --success: #3ddc84;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Skeleton loader (reference spec §7.1) */
+.skeleton {
+  background: linear-gradient(90deg, var(--border) 25%, var(--surface) 50%, var(--border) 75%);
+  background-size: 200% 100%;
+  animation: skeleton 1.2s ease-in-out infinite;
+  border-radius: 0.75rem;
+}
+@keyframes skeleton {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* Article HTML coming from the Word importer */
+.prose-fa h2 { font-weight: 700; font-size: 1.125rem; margin-block: 1rem 0.5rem; }
+.prose-fa p { line-height: 2; margin-block: 0.5rem; }
+.prose-fa ul { list-style: disc; padding-inline-start: 1.5rem; }
+.prose-fa ol { list-style: decimal; padding-inline-start: 1.5rem; }
+
+/* CLIN-02: clinical text cannot be selected, long-press copied or printed. */
+.clinical-protected {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+@media print {
+  .clinical-protected {
+    display: none !important;
+  }
+}

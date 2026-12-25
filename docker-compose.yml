@@ -1,0 +1,178 @@
+# Local / single-server stack (architecture row 20: Docker Compose + Nginx).
+# Usage:  cp .env.example .env  (fill AUTH_PEPPER, POSTGRES_PASSWORD, HLS_LINK_SECRET)  &&  docker compose up -d --build
+# Then open http://localhost:8080
+# Services: db, migrate (one-shot), api (HTTP), worker (jobs: video, indexing, SMS,
+# reconcile), web (Next.js), gotenberg (certificate PDFs), nginx (entry point).
+# Optional profiles:
+#   --profile backup     WAL-G daily base backups + restore test (needs WALG_S3_PREFIX and S3 keys)
+#   --profile embedding  local bge-m3 embedding server for semantic search (CPU)
+# Monitoring (Uptime Kuma, GlitchTip) runs on a separate small server: infra/monitoring/.
+name: tebyad
+
+# WAL-G settings shared by db (WAL archiving), backup and restore-check. Values come from .env.
+x-walg-env: &walg-env
+  WALG_S3_PREFIX: ${WALG_S3_PREFIX:-}
+  AWS_ACCESS_KEY_ID: ${WALG_S3_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${WALG_S3_SECRET_ACCESS_KEY:-}
+  AWS_ENDPOINT: ${WALG_S3_ENDPOINT:-}
+  AWS_REGION: ${WALG_S3_REGION:-us-east-1}
+  AWS_S3_FORCE_PATH_STYLE: "true"
+  WALG_COMPRESSION_METHOD: brotli
+  # Client-side encryption: backups are unreadable without this key (store it outside the server too).
+  WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:-}
+  WALG_LIBSODIUM_KEY_TRANSFORM: hex
+
+services:
+  db:
+    image: tebyad-postgres:local
+    build: { context: ., dockerfile: infra/postgres/Dockerfile }
+    restart: unless-stopped
+    # Continuous WAL archiving (PITR). archive_timeout bounds data loss on a quiet server to 5 minutes.
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/usr/local/bin/archive-wal.sh %p
+      - -c
+      - archive_timeout=300
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-200}
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-512MB}
+    environment:
+      <<: *walg-env
+      POSTGRES_USER: ${POSTGRES_USER:-tebyad}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tebyad}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: tebyad-api:local
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    command: ["node", "dist/db/migrate.js"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-tebyad}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-tebyad}
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: tebyad-api:local
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-tebyad}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-tebyad}
+      JOBS_MODE: send
+      STORAGE_DIR: /data/storage
+      GOTENBERG_URL: http://gotenberg:3000
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Same image as the API, no HTTP. Scale with: docker compose up -d --scale worker=2
+  worker:
+    image: tebyad-api:local
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    env_file: .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgres://${POSTGRES_USER:-tebyad}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-tebyad}
+      JOBS_MODE: worker
+      STORAGE_DIR: /data/storage
+      GOTENBERG_URL: http://gotenberg:3000
+    volumes:
+      - storage:/data/storage
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Daily base backups to S3-compatible storage in another datacenter (architecture row 21).
+  backup:
+    image: tebyad-postgres:local
+    profiles: [backup]
+    restart: unless-stopped
+    user: postgres
+    command: ["/usr/local/bin/backup-loop.sh"]
+    environment:
+      <<: *walg-env
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-tebyad}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-tebyad}
+      PGDATA: /var/lib/postgresql/data
+      BACKUP_HOUR: ${BACKUP_HOUR:-23}
+      WALG_RETAIN_FULL: ${WALG_RETAIN_FULL:-7}
+    volumes:
+      - db-data:/var/lib/postgresql/data:ro
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Monthly restore test into a throwaway volume: docker compose --profile backup run --rm restore-check
+  restore-check:
+    image: tebyad-postgres:local
+    profiles: [backup]
+    restart: "no"
+    entrypoint: ["/usr/local/bin/restore-check.sh"]
+    environment:
+      <<: *walg-env
+      POSTGRES_USER: ${POSTGRES_USER:-tebyad}
+      POSTGRES_DB: ${POSTGRES_DB:-tebyad}
+    volumes:
+      - /var/lib/postgresql/data
+
+  # Local bge-m3 embeddings on CPU (architecture row 8), OpenAI-compatible /v1/embeddings.
+  # Set EMBEDDING_URL=http://embedding:7997 in .env to turn semantic search on.
+  embedding:
+    image: michaelf34/infinity:0.0.77-cpu
+    profiles: [embedding]
+    restart: unless-stopped
+    command: ["v2", "--model-id", "BAAI/bge-m3", "--served-model-name", "bge-m3", "--url-prefix", "/v1", "--port", "7997", "--engine", "optimum"]
+    volumes:
+      - embedding-cache:/app/.cache
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    command: ["gotenberg", "--api-disable-health-check-logging"]
+
+  web:
+    image: tebyad-web:local
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    depends_on: [api]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infra/nginx/templates:/etc/nginx/templates:ro
+      # HLS playlists/segments are served from here with secure_link (read-only).
+      - storage:/data/storage:ro
+    environment:
+      HLS_LINK_SECRET: ${HLS_LINK_SECRET:?set HLS_LINK_SECRET in .env (openssl rand -hex 32)}
+    depends_on: [api, web]
+
+volumes:
+  db-data:
+  storage:
+  embedding-cache:
