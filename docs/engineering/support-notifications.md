@@ -1,6 +1,6 @@
 # پشتیبانی و اعلان‌ها
 
-نسخه سند: `v1.1` · کد: `0.3.0` · کد: `apps/api/src/modules/support`، `notifications`، `maintenance`
+نسخه سند: `v1.2` · کد: `0.6.0` · کد: `apps/api/src/modules/support`، `notifications`، `maintenance`
 
 ## تیکت
 
@@ -8,6 +8,9 @@
 - پشتیبان (`support_agent`): صف بر اساس وضعیت (قدیمی‌ترین اول)، پاسخ، تغییر وضعیت/مسئول (در `audit_logs`).
 - وضعیت‌ها: `waiting_staff` ← پاسخ پشتیبان ← `waiting_user` ← پاسخ کاربر ← `waiting_staff` … ← `closed`.
 - متن‌ها فقط متن ساده‌اند (HTML حذف می‌شود).
+- **هشدار آنی به پشتیبان (`DEC-078`):** هر تیکت جدید برای همه `support_agent`های فعال (حداکثر ۲۰) اعلان درون‌برنامه و، اگر
+  `supportNewTicketSms` در پنل روشن باشد (پیش‌فرض روشن)، پیامک می‌فرستد. `NotificationsService.alertStaff(roles, template,
+  payload{key})` با `key` تکرار را در ۲۴ ساعت جلوگیری می‌کند.
 
 ## اعلان
 
@@ -20,9 +23,10 @@
 | `web_push` | صف ← `PushSender` ← `VapidPushSender` (کتابخانه `web-push`)؛ بدون کلید VAPID غیرفعال. جزئیات: [`offline-pwa.md`](offline-pwa.md) |
 
 متن پیام‌ها فقط از قالب‌های ثابت سرور (`TEMPLATES`) ساخته می‌شود تا محتوای دلخواه وارد پیامک نشود. قالب‌های فعلی:
-`ticket_reply`، `subscription_expiring`، `payment_paid`.
+`ticket_reply`، `subscription_expiring`، `payment_paid`، `renewal_offer`، `winback_offer`، `support_new_ticket`،
+`payment_activation_failed`.
 
-یادآوری پایان اشتراک: روزانه، برای کسانی که ۲ تا ۳ روز به پایان دسترسی‌شان مانده و دوره بعدی ندارند، حداکثر یک بار در ۵ روز.
+یادآوری پایان اشتراک و کدهای تمدید/بازگشت: جدول قیف تمدید در [`payments.md`](payments.md) (`DEC-076`).
 
 ## پاک‌سازی
 

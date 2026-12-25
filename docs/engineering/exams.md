@@ -1,6 +1,6 @@
 # بانک آزمون و آزمون‌ساز
 
-نسخه سند: `v1.0` · کد: `0.2.0` · تصمیم‌ها: `DEC-030`..`DEC-034` · کد: `apps/api/src/modules/exams`، `packages/shared/src/exam-scoring.ts`
+نسخه سند: `v1.1` · کد: `0.6.0` · تصمیم‌ها: `DEC-030`..`DEC-034`، `DEC-075`، `DEC-078` · کد: `apps/api/src/modules/exams`، `packages/shared/src/exam-scoring.ts`
 
 ## ۱. داده
 
@@ -10,10 +10,14 @@
 
 ## ۲. جریان
 
-1. `POST /exam-attempts` با `{kind:"exam", examId}` یا آزمون‌ساز `{kind:"custom", source?, lessonIds?, years?, difficulties?, count, timeLimitMinutes?}`؛ اشتراک فعال لازم.
+1. `POST /exam-attempts` با `{kind:"exam", examId}` یا آزمون‌ساز `{kind:"custom", source?, lessonIds?, years?, difficulties?, count, timeLimitMinutes?}`؛ با `examsFreeToTake` (پیش‌فرض روشن) برای همه آزاد است، وگرنه اشتراک فعال لازم.
 2. `GET /exam-attempts/:id` فهرست پرش (پاسخ‌داده/نمایش‌داده/درست‌بودن فقط پس از نمایش).
 3. `GET /exam-attempts/:id/questions/:position` سؤال؛ گزینه صحیح و پاسخ تشریحی فقط پس از «ثبت و مشاهده» یا پایان آزمون.
-   درصد پاسخ صحیح کاربران فقط اگر حداقل `EXAM_STATS_MIN_ANSWERS` پاسخ وجود داشته باشد.
+   درصد پاسخ صحیح کاربران و **درصد انتخاب هر گزینه** (`optionPercents`، جدول `question_option_stats`) فقط اگر حداقل
+   `EXAM_STATS_MIN_ANSWERS` پاسخ وجود داشته باشد.
+   **پاسخ تشریحی** (متن، عکس، صوت، لینک ویدیو) با `examExplanationRequiresSubscription` (پیش‌فرض روشن) فقط برای مشترک فعال
+   برمی‌گردد؛ برای بقیه `explanationLocked: true` و صفحه دکمه خرید اشتراک نشان می‌دهد (قلاب فریمیوم، EXAM-01). فایل‌ها از
+   `GET /media/questions/:id/:file` با همان بررسی (۴۰۲ برای غیرمشترک) سرو می‌شوند.
 4. `POST …/answers` `{questionId, optionId, reveal}` — پس از نمایش پاسخ، تغییر ممکن نیست (`409 ANSWER_LOCKED`) تا نمره
    واقعی بماند. `reveal:false` = فقط ثبت (قابل تغییر).
 5. `POST …/progress` هر ۱۵ ثانیه (زمان هرگز عقب نمی‌رود) — ادامه روی دستگاه دیگر.
@@ -26,7 +30,15 @@
 `GET|POST|PUT /admin/questions/:id`. HTML سؤال و پاسخ تشریحی پاک‌سازی می‌شود. ویرایش گزینه‌ها بر اساس جایگاه است تا پاسخ‌های
 قبلی به همان گزینه اشاره کنند؛ حذف گزینه‌ای که کاربران انتخاب کرده‌اند رد می‌شود (`OPTION_IN_USE`).
 
+- رسانه پاسخ تشریحی: `POST /admin/questions/:id/explanation/image|audio`، `PUT …/explanation/video {url|null}`،
+  `DELETE …/explanation/:part`.
+- **ورود از اکسل** (`POST /admin/questions/import-excel`، فرم چندبخشی): ستون‌ها `سوال`، `گزینه۱`..`گزینه۶` (دست‌کم دو)، `پاسخ`
+  (شماره گزینه صحیح، رقم فارسی هم قبول است)، `پاسخ تشریحی`، `سال`، `سختی` (۱ تا ۵)، `منبع` (کشوری/تألیفی). نام انگلیسی ستون‌ها
+  (`question`، `a`..`f`، `answer`، `explanation`) هم شناخته می‌شود. فیلدهای اختیاری فرم: `examId` (ترتیب ردیف‌ها جایگاه سؤال در
+  آزمون می‌شود)، `lessonId`، `isPublished`، `dryRun`. همه ردیف‌ها اول بررسی می‌شوند؛ با یک ردیف خطادار هیچ چیز وارد نمی‌شود و
+  پاسخ `422 EXCEL_ROWS_INVALID` فهرست ردیف‌ها و خطاها را دارد. حداکثر ۵۰۰۰ ردیف و ۱۰ مگابایت.
+
 ## ۴. پیش‌فرض‌های قابل تغییر (پرسش باز)
 
-قفل پاسخ پس از نمایش؛ آستانه نمایش آمار (۲۰)؛ دسترسی بدون اشتراک (`Q-011`، `Q-016`)؛ مقیاس حد قبولی (`Q-017`)؛ ورود
+قفل پاسخ پس از نمایش؛ آستانه نمایش آمار (۲۰)؛ آزمون رایگان و پاسخ تشریحی اشتراکی در پنل «تنظیمات» (`DEC-075`)؛ مقیاس حد قبولی (`Q-017`)؛ ورود
 انبوه سؤال از Word (منتظر نمونه `Q-021`).

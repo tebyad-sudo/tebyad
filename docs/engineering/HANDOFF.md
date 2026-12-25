@@ -1,6 +1,6 @@
 # راهنمای تحویل و ادامه کار (برای Antigravity و هر توسعه‌دهنده بعدی)
 
-نسخه سند: `v1.0` · کد: `0.4.0` · ۲۰۲۶-۱۲-۱۸ · نویسنده: Claude
+نسخه سند: `v1.2` · کد: `0.6.0` · ۲۰۲۶-۱۲-۲۵ · نویسنده: Claude
 
 این سند نقطه شروع است. هدف: در کمتر از یک ساعت بدانید **چه ساخته شده، چطور، با چه قواعدی، و چه مانده**. کد و کامنت‌ها
 انگلیسی‌اند؛ اسناد فارسی. قواعد الزامی عامل‌ها در [`/AGENTS.md`](../../AGENTS.md) است و بر این سند مقدم است.
@@ -42,7 +42,10 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 | فلش‌کارت | `flashcards` | `app/flashcards`، `lib/review-outbox.ts` | `flashcards.md` | `flashcards` |
 | پرداخت، کیف پول، پلن | `payments`، `wallet`، `billing` | `app/plans`، `app/payments` | `payments.md` | `payments` |
 | دوره، ویدیو، گواهی | `courses` | `app/courses`، `app/certificates` | `video-courses.md` | `courses` |
-| پشتیبانی و اعلان | `support`، `notifications` | `app/support` | `support-notifications.md` | `support` |
+| پشتیبانی و اعلان | `support`، `notifications` (`alertStaff`، `renewal-funnel.service.ts`) | `app/support` | `support-notifications.md` | `support`، `renewal` |
+| داشبورد شاخص‌ها | `kpi` | `app/admin/kpi-admin.tsx` | سند مرجع §8.2، `DEC-078` | `panel` |
+| ورود اکسل | `common/excel-rows.ts`، `exams/admin-exams.service.ts`، `flashcards/admin-flashcards.service.ts` | `app/admin/excel-import-admin.tsx` | `exams.md`، `flashcards.md` | `panel` |
+| ناوبری اصلی | — | `components/app-nav.tsx`، `components/site-header.tsx` | `DEC-077` | — |
 | امنیت ادمین | `admin`، `auth/roles.ts`، `ratelimit` | `app/admin/*` | `admin-security.md` | `admin` |
 | پایش و سلامت | `monitoring`، `health` | `app/error.tsx`، `lib/report-error.ts` | `operations.md` §۷ | `monitoring` |
 | انتقال سامانه قبلی | `src/legacy/*` (نگاشت، خواندن اکسل، importer، applier)، `src/db/legacy-*.ts`، `modules/legacy` (سرو رسانه) | `app/admin/users-admin.tsx` (سابقه) | `legacy-import.md`، ADR-0014 | `legacy-import` |
@@ -93,7 +96,8 @@ pnpm dev:web              # http://localhost:3000 ؛ ادمین ساختگی 091
 | انتقال سامانه قبلی | ✅ کد آماده و آزموده (`TASK-013`)؛ منتظر **اجازه مالک برای اجرا روی سرور** و **فایل‌های رسانه سرور قبلی** | `src/legacy/*`، `pnpm --filter api legacy:import` و `legacy:media`؛ [`legacy-import.md`](legacy-import.md) | اجرای دو فرمان روی سرور پس از پشتیبان‌گیری؛ نام‌گذاری کانال‌های طب‌تیوب بی‌مشخصات و انتشار دوره‌ها در پنل؛ **خروجی هرگز وارد git نشود** |
 | ورود انبوه سؤال از Word | نمونه فایل (`Q-021`، `TASK-020`) | الگوی `clinical/word-import.ts` | تجزیه‌گر سؤال/گزینه/پاسخ |
 | ذخیره‌ساز فایل S3 | تصمیم (اختیاری) | `storage/storage.ts` | `extends StorageProvider`؛ بازطراحی سرو HLS (ADR-0012) |
-| مقادیر کسب‌وکار | ✅ قابل تغییر در پنل («تنظیمات»، فقط `super_admin`): آزمایشی، هدیه پروفایل (۰)، حد شارژ کیف پول (بدون سقف). سقف تلاش هر آزمونک هنگام ساخت (خالی = نامحدود) | `app_settings`، `quizzes.max_attempts`؛ در `.env`: `VIDEO_RENDITIONS` (۷۲۰)، `VIDEO_COMPLETE_RATIO`، `ASSISTANT_DAILY_LIMIT`، `OFFLINE_MAX_DAYS` | — |
+| مقادیر کسب‌وکار | ✅ قابل تغییر در پنل («تنظیمات»، فقط `super_admin`): آزمایشی، هدیه پروفایل (۰)، حد شارژ کیف پول (بدون سقف)، آزمون رایگان و پاسخ تشریحی اشتراکی، قیف تمدید (۵/۳/۲۰٪/۳/۵۰٪/۷ روز، فرجه ۳ ساعت)، پیامک تیکت به پشتیبان. سقف تلاش هر آزمونک هنگام ساخت (خالی = نامحدود) | `app_settings`، `quizzes.max_attempts`؛ در `.env`: `VIDEO_RENDITIONS` (۷۲۰)، `VIDEO_COMPLETE_RATIO`، `ASSISTANT_DAILY_LIMIT`، `OFFLINE_MAX_DAYS` | — |
+| طبقه‌بندی وفاداری کاربران | تصمیم مالک (`Q-014`) | `kpi` یا ماژول تازه | چهار طبقه سند مرجع §8.1 فقط در پنل |
 | هویت بصری | لوگو، آیکون PWA، قالب گواهی | `apps/web/src/app/manifest.ts`، `public/`، `courses/certificate-renderer.ts` | جایگزینی فایل‌ها |
 | زیرساخت واقعی | سرور، دامنه، S3 پشتیبان | `.env` سرور و `infra/` | طبق `operations.md`؛ **فقط با اجازه مالک** |
 

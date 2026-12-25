@@ -55,6 +55,7 @@
 | catalog | `GET` | `/api/media/products/:productId/public/:file` | عمومی | Covers and gallery images: public, cached forever (content-hash names). |
 | catalog | `GET` | `/api/media/products/:productId/link` | ورود |  |
 | catalog | `GET` | `/api/media/products/:productId/:file` | ورود |  |
+| clinical | `GET` | `/api/admin/clinical/search-gaps` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/categories` | نقش: content_admin |  |
 | clinical | `PATCH` | `/api/admin/clinical/categories/:id` | نقش: content_admin |  |
 | clinical | `DELETE` | `/api/admin/clinical/categories/:id` | نقش: content_admin |  |
@@ -69,7 +70,16 @@
 | clinical | `GET` | `/api/me/bookmarks` | ورود |  |
 | clinical | `PUT` | `/api/me/bookmarks/:articleId` | ورود |  |
 | clinical | `DELETE` | `/api/me/bookmarks/:articleId` | ورود |  |
+| clinical | `POST` | `/api/admin/clinical/articles/:id/cover` | نقش: content_admin |  |
+| clinical | `POST` | `/api/admin/clinical/articles/:id/gallery` | نقش: content_admin |  |
+| clinical | `PUT` | `/api/admin/clinical/articles/:id/gallery` | نقش: content_admin |  |
+| clinical | `POST` | `/api/admin/clinical/articles/:id/audio` | نقش: content_admin | Explanation audio as a file (mp3, m4a, ogg). |
+| clinical | `PUT` | `/api/admin/clinical/articles/:id/media` | نقش: content_admin | Explanation audio/video as an https link, or null to remove the media. |
+| clinical | `GET` | `/api/media/clinical/:id/public/:file` | عمومی |  |
+| clinical | `GET` | `/api/media/clinical/:id/link` | ورود | 302 to the external media only after the subscription check; the link is never in the page. |
+| clinical | `GET` | `/api/media/clinical/:id/:file` | ورود |  |
 | clinical | `GET` | `/api/clinical/categories` | عمومی | Category tree is public (navigation, SEO); content needs an active subscription. |
+| clinical | `GET` | `/api/clinical/categories/:id/articles` | عمومی | Articles of a category subtree, most viewed first (paged). |
 | clinical | `GET` | `/api/clinical/search` | ورود |  |
 | clinical | `GET` | `/api/clinical/offline/sync` | ورود | Offline library download (TASK-003). The device stores articles in IndexedDB and locks them after `accessEndsAt` or when it has not synced f |
 | clinical | `GET` | `/api/clinical/articles/:id` | ورود |  |
@@ -106,12 +116,23 @@
 | exams | `GET` | `/api/admin/exams` | نقش: content_admin |  |
 | exams | `POST` | `/api/admin/exams` | نقش: content_admin |  |
 | exams | `PUT` | `/api/admin/exams/:id` | نقش: content_admin |  |
+| exams | `POST` | `/api/admin/questions/import-excel` | نقش: content_admin | ADM-01: questions from an .xlsx (columns in docs/engineering/exams.md). dryRun=true only checks. |
 | exams | `GET` | `/api/admin/questions` | نقش: content_admin |  |
 | exams | `GET` | `/api/admin/questions/:id` | نقش: content_admin |  |
 | exams | `POST` | `/api/admin/questions` | نقش: content_admin |  |
 | exams | `PUT` | `/api/admin/questions/:id` | نقش: content_admin |  |
+| exams | `POST` | `/api/admin/questions/:id/explanation/image` | نقش: content_admin |  |
+| exams | `POST` | `/api/admin/questions/:id/explanation/audio` | نقش: content_admin |  |
+| exams | `PUT` | `/api/admin/questions/:id/explanation/video` | نقش: content_admin |  |
+| exams | `DELETE` | `/api/admin/questions/:id/explanation/:part` | نقش: content_admin |  |
+| exams | `GET` | `/api/media/questions/:id/video` | ورود |  |
+| exams | `GET` | `/api/media/questions/:id/:file` | ورود |  |
 | flashcards | `GET` | `/api/flashcards/groups` | ورود | Shelves of decks (e.g. by field of study), as arranged in the previous system. |
 | flashcards | `GET` | `/api/flashcards/decks` | ورود |  |
+| flashcards | `GET` | `/api/flashcards/desk` | ورود | «میز مطالعه» with both progress bars per deck. |
+| flashcards | `GET` | `/api/flashcards/desk/study` | ورود | Interleaved session over all desk decks. |
+| flashcards | `PUT` | `/api/flashcards/desk/:deckId` | ورود |  |
+| flashcards | `DELETE` | `/api/flashcards/desk/:deckId` | ورود |  |
 | flashcards | `GET` | `/api/flashcards/decks/:id/study` | ورود |  |
 | flashcards | `GET` | `/api/flashcards/decks/:id/cards` | ورود | Offline download, page by page. |
 | flashcards | `GET` | `/api/flashcards/states` | ورود |  |
@@ -119,9 +140,12 @@
 | flashcards | `GET` | `/api/flashcards/media/:deckId/:file` | ورود | Card images/audio. Logged-in only; file names are content hashes so they cache forever. |
 | flashcards | `GET` | `/api/admin/flashcards/decks` | نقش: content_admin |  |
 | flashcards | `PUT` | `/api/admin/flashcards/decks/:id` | نقش: content_admin |  |
+| flashcards | `POST` | `/api/admin/flashcards/import-excel` | نقش: content_admin | ADM-01: cards from an .xlsx (front, back, chapter, id). dryRun=true only checks. |
 | flashcards | `POST` | `/api/admin/flashcards/import` | نقش: content_admin |  |
 | health | `GET` | `/api/health` | عمومی | Liveness: process up and database reachable. Cheap; Docker/Nginx call it often. |
 | health | `GET` | `/api/health/ready` | عمومی | Readiness/detail for Uptime Kuma: DB latency, connection pool use and job backlog. 503 when the DB is down or the backlog passes HEALTH_MAX_ |
+| kpi | `GET` | `/api/admin/kpis` | نقش: ...ALL_KPI_ROLES |  |
+| kpi | `GET` | `/api/admin/kpis/export.csv` | نقش: ...ALL_KPI_ROLES |  |
 | legacy | `GET` | `/api/media/legacy/*path` | ورود |  |
 | monitoring | `POST` | `/api/telemetry/client-error` | عمومی |  |
 | notifications | `GET` | `/api/notifications/push-config` | عمومی |  |
@@ -139,6 +163,7 @@
 | payments | `POST` | `/api/admin/plans` | نقش: finance_admin |  |
 | payments | `PUT` | `/api/admin/plans/:id` | نقش: finance_admin |  |
 | payments | `POST` | `/api/admin/plans/:id/prices` | نقش: finance_admin |  |
+| payments | `GET` | `/api/admin/renewal-funnel` | نقش: finance_admin |  |
 | payments | `GET` | `/api/admin/discount-codes` | نقش: finance_admin |  |
 | payments | `POST` | `/api/admin/discount-codes` | نقش: finance_admin |  |
 | payments | `PUT` | `/api/admin/discount-codes/:id` | نقش: finance_admin |  |
@@ -161,4 +186,4 @@
 | users | `POST` | `/api/me/onboarding` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 160 routes -->
+<!-- 185 routes -->

@@ -159,10 +159,11 @@ describe('legacy import (e2e, fake data)', () => {
     expect(enrolled.rows[0]).toEqual({ n: 1 });
   });
 
+  // Lapsed = ended more than the 3-hour grace ago (DEC-076); a period that ended seconds ago is still open for a user in the app.
   it('owned decks stay open after the subscription ends; others do not', async () => {
     const res = await login(app, buyer);
     const token = res.body.token as string;
-    await db.execute(sql`UPDATE subscription_periods SET ends_at = now() - interval '1 second', starts_at = now() - interval '2 days' WHERE user_id = ${res.body.user.id}`);
+    await db.execute(sql`UPDATE subscription_periods SET ends_at = now() - interval '4 hours', starts_at = now() - interval '2 days' WHERE user_id = ${res.body.user.id}`);
     const deckA = (await db.execute<{ id: string }>(sql`SELECT entity_id AS id FROM legacy_id_map WHERE collection = 'courses' AND legacy_id = ${ids.deckA}`)).rows[0]!.id;
     const study = await http().get(`/api/flashcards/decks/${deckA}/study`).set(bearer(token)).expect(200);
     expect(study.body.cards).toHaveLength(2);
@@ -171,7 +172,7 @@ describe('legacy import (e2e, fake data)', () => {
     expect(study.body.cards[0].backHtml).toContain('src="/api/media/legacy/uploads/card%201.png"');
 
     const stranger = (await login(app, fakeMobile())).body;
-    await db.execute(sql`UPDATE subscription_periods SET ends_at = now() - interval '1 second', starts_at = now() - interval '2 days' WHERE user_id = ${stranger.user.id}`);
+    await db.execute(sql`UPDATE subscription_periods SET ends_at = now() - interval '4 hours', starts_at = now() - interval '2 days' WHERE user_id = ${stranger.user.id}`);
     await http().get(`/api/flashcards/decks/${deckA}/study`).set(bearer(stranger.token)).expect(402);
   });
 
@@ -209,7 +210,7 @@ describe('legacy import (e2e, fake data)', () => {
     await db.execute(sql`UPDATE products SET is_published = true WHERE id = ${courseId}`);
     await db.execute(sql`UPDATE course_videos SET status = 'ready', hls_path = 'x' WHERE id IN (${vids.rows[0]!.id}, ${vids.rows[1]!.id})`);
     const stranger = (await login(app, fakeMobile())).body;
-    await db.execute(sql`UPDATE subscription_periods SET ends_at = now() - interval '1 second', starts_at = now() - interval '2 days' WHERE user_id = ${stranger.user.id}`);
+    await db.execute(sql`UPDATE subscription_periods SET ends_at = now() - interval '4 hours', starts_at = now() - interval '2 days' WHERE user_id = ${stranger.user.id}`);
     await http().post(`/api/videos/${vids.rows[0]!.id}/playback`).set(bearer(stranger.token)).expect(200);
     await http().post(`/api/videos/${vids.rows[1]!.id}/playback`).set(bearer(stranger.token)).expect(402);
     await db.execute(sql`UPDATE products SET is_published = false WHERE id = ${courseId}`);
