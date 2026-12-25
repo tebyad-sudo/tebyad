@@ -1,9 +1,12 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   jsonb,
   pgEnum,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -63,10 +66,13 @@ export const supportTickets = pgTable(
     category: text('category'),
     status: ticketStatus('status').notNull().default('open'),
     assignedTo: uuid('assigned_to').references(() => users.id),
+    /** CSAT: the user's 1-5 rating after the ticket is closed (reference spec §8.2). */
+    rating: smallint('rating'),
+    ratedAt: timestamp('rated_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('support_tickets_status_idx').on(t.status, t.updatedAt)],
+  (t) => [index('support_tickets_status_idx').on(t.status, t.updatedAt), check('ticket_rating_range', sql`${t.rating} IS NULL OR ${t.rating} BETWEEN 1 AND 5`)],
 );
 
 /** Ticket conversation (finding 5: the reference schema had no message body). */

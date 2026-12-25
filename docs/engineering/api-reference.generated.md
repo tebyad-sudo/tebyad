@@ -67,6 +67,7 @@
 | clinical | `GET` | `/api/admin/clinical/articles/:id/revisions` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles/:id/rollback` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles/import-docx` | نقش: content_admin | Word import (DEC-026). multipart/form-data: `file` (.docx), `categoryId`, optional `articleId` to create a new version of an existing articl |
+| clinical | `POST` | `/api/admin/clinical/articles/import-docx-bulk` | نقش: content_admin | Bulk Word import (DEC-084, ~3000 files): up to DOCX_BULK_MAX files per request, all into one category as drafts. A file whose title already  |
 | clinical | `GET` | `/api/me/bookmarks` | ورود |  |
 | clinical | `PUT` | `/api/me/bookmarks/:articleId` | ورود |  |
 | clinical | `DELETE` | `/api/me/bookmarks/:articleId` | ورود |  |
@@ -75,6 +76,7 @@
 | clinical | `PUT` | `/api/admin/clinical/articles/:id/gallery` | نقش: content_admin |  |
 | clinical | `POST` | `/api/admin/clinical/articles/:id/audio` | نقش: content_admin | Explanation audio as a file (mp3, m4a, ogg). |
 | clinical | `PUT` | `/api/admin/clinical/articles/:id/media` | نقش: content_admin | Explanation audio/video as an https link, or null to remove the media. |
+| clinical | `GET` | `/api/media/clinical-inline/:file` | عمومی |  |
 | clinical | `GET` | `/api/media/clinical/:id/public/:file` | عمومی |  |
 | clinical | `GET` | `/api/media/clinical/:id/link` | ورود | 302 to the external media only after the subscription check; the link is never in the page. |
 | clinical | `GET` | `/api/media/clinical/:id/:file` | ورود |  |
@@ -145,8 +147,15 @@
 | health | `GET` | `/api/health` | عمومی | Liveness: process up and database reachable. Cheap; Docker/Nginx call it often. |
 | health | `GET` | `/api/health/ready` | عمومی | Readiness/detail for Uptime Kuma: DB latency, connection pool use and job backlog. 503 when the DB is down or the backlog passes HEALTH_MAX_ |
 | kpi | `GET` | `/api/admin/kpis` | نقش: ...ALL_KPI_ROLES |  |
+| kpi | `GET` | `/api/admin/kpis/export.xlsx` | نقش: ...ALL_KPI_ROLES |  |
 | kpi | `GET` | `/api/admin/kpis/export.csv` | نقش: ...ALL_KPI_ROLES |  |
+| kpi | `GET` | `/api/admin/finance/manual-entries` | نقش: finance_admin, ads_admin |  |
+| kpi | `POST` | `/api/admin/finance/manual-entries` | نقش: finance_admin, ads_admin |  |
+| kpi | `DELETE` | `/api/admin/finance/manual-entries/:id` | نقش: finance_admin, ads_admin |  |
 | legacy | `GET` | `/api/media/legacy/*path` | ورود |  |
+| loyalty | `GET` | `/api/admin/loyalty/summary` | نقش: ads_admin |  |
+| loyalty | `GET` | `/api/admin/loyalty/users` | نقش: ads_admin |  |
+| loyalty | `GET` | `/api/admin/loyalty/export.xlsx` | نقش: ads_admin |  |
 | monitoring | `POST` | `/api/telemetry/client-error` | عمومی |  |
 | notifications | `GET` | `/api/notifications/push-config` | عمومی |  |
 | notifications | `GET` | `/api/me/notifications` | ورود |  |
@@ -177,6 +186,7 @@
 | support | `GET` | `/api/support/tickets/:id` | ورود |  |
 | support | `POST` | `/api/support/tickets/:id/messages` | ورود |  |
 | support | `POST` | `/api/support/tickets/:id/close` | ورود |  |
+| support | `POST` | `/api/support/tickets/:id/rating` | ورود |  |
 | support | `GET` | `/api/admin/support/tickets` | نقش: support_agent |  |
 | support | `GET` | `/api/admin/support/tickets/:id` | نقش: support_agent |  |
 | support | `POST` | `/api/admin/support/tickets/:id/messages` | نقش: support_agent |  |
@@ -186,4 +196,4 @@
 | users | `POST` | `/api/me/onboarding` | ورود |  |
 | wallet | `GET` | `/api/me/wallet` | ورود |  |
 
-<!-- 185 routes -->
+<!-- 195 routes -->

@@ -31,6 +31,11 @@ export interface AppSettings {
   renewalCodeValidDays: number;
   /** PAY-02: a subscription that ends while the user is in the app stays open this long. */
   expiryGraceHours: number;
+  /** Smart assistant questions per day (Tehran day): active subscribers / everyone else. 0 = none. */
+  assistantDailyLimitSubscriber: number;
+  assistantDailyLimitFree: number;
+  /** Default pass mark of an exam as a percent of its total points (owner: relative). */
+  examPassPercent: number;
   /** SMS (and in-app) to support agents when a user opens a ticket. */
   supportNewTicketSms: boolean;
 }
@@ -45,6 +50,9 @@ const NUMBER_SETTINGS = {
   winbackDiscountPercent: [0, 100],
   renewalCodeValidDays: [1, 90],
   expiryGraceHours: [0, 48],
+  assistantDailyLimitSubscriber: [0, 500],
+  assistantDailyLimitFree: [0, 100],
+  examPassPercent: [0, 100],
 } as const;
 type NumberKey = keyof typeof NUMBER_SETTINGS;
 
@@ -100,6 +108,9 @@ export class SettingsService {
       renewalCodeValidDays: 7,
       expiryGraceHours: 3,
       supportNewTicketSms: true,
+      assistantDailyLimitSubscriber: this.env.ASSISTANT_DAILY_LIMIT,
+      assistantDailyLimitFree: 1,
+      examPassPercent: 25,
     };
   }
 

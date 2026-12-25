@@ -64,7 +64,7 @@ export async function seed(databaseUrl: string) {
       { heading: 'اوردر', html: `<ul><li>مورد نمونه ۱</li><li>مورد نمونه ۲</li></ul>${note}` },
     ]);
 
-    // --- plans with FAKE prices ---
+    // --- the four plans (owner 12-25, DEC-083). Prices in toman; finance can change them in the panel. ---
     const plan = async (code: string, title: string, durationDays: number, toman: number, sortOrder: number) => {
       const [p] = await db
         .insert(s.subscriptionPlans)
@@ -74,9 +74,10 @@ export async function seed(databaseUrl: string) {
       const existing = await db.select().from(s.planPrices).where(eq(s.planPrices.planId, p!.id));
       if (existing.length === 0) await db.insert(s.planPrices).values({ planId: p!.id, priceRial: tomanToRial(toman) });
     };
-    await plan('monthly', 'اشتراک یک‌ماهه (نمونه)', 30, 100_000, 1);
-    await plan('quarterly', 'اشتراک سه‌ماهه (نمونه)', 90, 250_000, 2);
-    await plan('yearly', 'اشتراک یک‌ساله (نمونه)', 365, 800_000, 3);
+    await plan('monthly', 'اشتراک یک‌ماهه', 30, 250_000, 1);
+    await plan('quarterly', 'اشتراک سه‌ماهه', 90, 700_000, 2);
+    await plan('semiannual', 'اشتراک شش‌ماهه', 180, 1_200_000, 3);
+    await plan('yearly', 'اشتراک یک‌ساله', 365, 2_000_000, 4);
 
     // --- lessons + a tiny sample exam ---
     for (const [i, title] of ['داخلی (نمونه)', 'اطفال (نمونه)', 'جراحی (نمونه)'].entries()) {

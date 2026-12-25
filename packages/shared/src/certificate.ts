@@ -25,7 +25,7 @@ export interface CertificateInput {
   totalVideos: number;
   completedVideos: number;
   policy?: AttemptPolicy;
-  /** Must be strictly greater. Default 50 (percent). */
+  /** Reaching it is enough (owner 12-25, DEC-082: "50% passes"). Default 50 (percent). */
   thresholdPercent?: number;
 }
 
@@ -55,7 +55,7 @@ export function evaluateCertificate(input: CertificateInput): CertificateDecisio
   const scorePercent = max > 0 ? Math.round((earned / max) * 1000) / 10 : 0;
   const allVideosWatched = input.totalVideos > 0 && input.completedVideos >= input.totalVideos;
   return {
-    eligible: max > 0 && scorePercent > threshold && allVideosWatched,
+    eligible: max > 0 && scorePercent >= threshold && allVideosWatched,
     scorePercent,
     allVideosWatched,
   };

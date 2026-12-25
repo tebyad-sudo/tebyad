@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { DB, type Db } from '../src/db/database.module.js';
 import { ArticleIndexer } from '../src/modules/clinical/article-indexer.js';
+import { image, makeDocx, p, table } from './docx-fixture.js';
 import { bearer, createTestApp, fakeMobile, login, loginAsAdmin } from './helpers.js';
 
 describe('Admin clinical content (roles, sanitize, versions, Word import)', () => {
@@ -120,5 +121,38 @@ describe('Admin clinical content (roles, sanitize, versions, Word import)', () =
       .field('categoryId', categoryId)
       .attach('file', Buffer.from('not a zip'), 'evil.docx')
       .expect(400);
+  });
+
+  it('bulk Word import: many files per request, pictures to storage, equations and tables kept, duplicates skipped', async () => {
+    const stamp = Date.now();
+    const eq = '<m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath>';
+    const doc = (title: string) => makeDocx(p(title, 'Title') + p('بخش', 'Heading1') + `<w:p>${eq}</w:p>` + table([['الف', 'ب']]) + image());
+    const send = (files: [Buffer, string][], onDuplicate?: string) => {
+      const r = request(app.getHttpServer()).post('/api/admin/clinical/articles/import-docx-bulk').set(bearer(admin.token)).field('categoryId', categoryId);
+      if (onDuplicate) r.field('onDuplicate', onDuplicate);
+      for (const [b, n] of files) r.attach('files', b, n);
+      return r;
+    };
+    const first = await send([
+      [doc(`مطلب اول ${stamp}`), 'a.docx'],
+      [doc(`مطلب دوم ${stamp}`), 'b.docx'],
+      [Buffer.from('not a zip'), 'bad.docx'],
+    ]).expect(201);
+    expect(first.body).toMatchObject({ created: 2, failed: 1, skipped: 0 });
+    const id = first.body.results[0].articleId as string;
+    const art = await request(app.getHttpServer()).get(`/api/admin/clinical/articles/${id}`).set(bearer(admin.token)).expect(200);
+    const html = art.body.sections[0].html as string;
+    expect(html).toContain('<mfrac>');
+    expect(html).toContain('<table>');
+    const src = /src="(\/api\/media\/clinical-inline\/[a-f0-9]{32}\.png)"/.exec(html)?.[1];
+    expect(src).toBeDefined();
+    const img = await request(app.getHttpServer()).get(src!).expect(200);
+    expect(img.headers['content-type']).toBe('image/png');
+
+    const again = await send([[doc(`مطلب اول ${stamp}`), 'a.docx']]).expect(201);
+    expect(again.body).toMatchObject({ created: 0, skipped: 1 });
+    const upd = await send([[doc(`مطلب اول ${stamp}`), 'a.docx']], 'update').expect(201);
+    expect(upd.body).toMatchObject({ updated: 1 });
+    expect(upd.body.results[0].articleId).toBe(id);
   });
 });

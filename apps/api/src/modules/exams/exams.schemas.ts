@@ -39,6 +39,7 @@ export const examSchema = z.object({
   year: z.number().int().min(1300).max(2100).nullable().optional(),
   pointsPerQuestion: z.number().int().min(1).max(100).default(3),
   passScore: z.number().int().min(0).nullable().optional(),
+  passPercent: z.number().int().min(0).max(100).nullable().optional(),
   isPublished: z.boolean().default(false),
 });
 export type ExamInput = z.infer<typeof examSchema>;

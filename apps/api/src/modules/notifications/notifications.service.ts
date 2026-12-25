@@ -19,6 +19,8 @@ export const TEMPLATES = {
   payment_paid: (_p: Record<string, unknown>) => ({ title: 'پرداخت موفق', text: 'طبیاد: پرداخت شما با موفقیت انجام شد.', url: '/account' }),
   renewal_offer: (p: Record<string, unknown>) => ({ title: 'تخفیف تمدید', text: `طبیاد: ${String(p['percent'])}٪ تخفیف تمدید اشتراک با کد ${String(p['code'])} تا ${String(p['days'])} روز.`, url: '/plans' }),
   winback_offer: (p: Record<string, unknown>) => ({ title: 'بازگشت به طبیاد', text: `طبیاد: دلمان برایتان تنگ شده! ${String(p['percent'])}٪ تخفیف اشتراک با کد ${String(p['code'])} تا ${String(p['days'])} روز.`, url: '/plans' }),
+  payment_credited_wallet: (p: Record<string, unknown>) => ({ title: 'واریز به کیف پول', text: `طبیاد: مبلغ پرداخت شما (${String(p['toman'])} تومان) به کیف پولتان واریز شد و برای خرید بعدی قابل استفاده است.`, url: '/account' }),
+  payment_credited_wallet_staff: (p: Record<string, unknown>) => ({ title: 'واریز خودکار به کیف پول', text: `طبیاد: پرداخت ${String(p['paymentId']).slice(0, 8)} (${String(p['toman'])} تومان) به کیف پول کاربر برگشت؛ دلیل: ${String(p['reason'])}.`, url: '/admin/payments' }),
   support_new_ticket: (p: Record<string, unknown>) => ({ title: 'تیکت جدید', text: `طبیاد: تیکت جدید «${String(p['subject']).slice(0, 40)}» ثبت شد.`, url: `/admin/support` }),
   payment_activation_failed: (p: Record<string, unknown>) => ({ title: 'خطای فعال‌سازی', text: `طبیاد: پرداخت ${String(p['paymentId']).slice(0, 8)} موفق بود ولی فعال‌سازی انجام نشد.`, url: `/admin/payments` }),
 } as const;

@@ -1,7 +1,7 @@
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { discountFor } from '@tebyad/shared';
-import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { ApiError } from '../../common/errors.js';
 import { ENV, type Env } from '../../config/env.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
@@ -26,6 +26,9 @@ import type { CheckoutDto } from './payments.schemas.js';
 type Payment = typeof payments.$inferSelect;
 
 /** Ledger accounts per purchase type. course_revenue holds every single-product sale (ADR-0015). */
+/** How long the recovery job keeps retrying activation before crediting the wallet (DEC-081). */
+export const RECOVERY_WINDOW_MS = 60 * 60 * 1000;
+
 function revenueFor(purpose: Payment['purpose']) {
   return purpose === 'subscription'
     ? ({ revenueAccount: 'subscription_revenue', kind: 'subscription_purchase' } as const)
@@ -199,29 +202,124 @@ export class PaymentsService {
   private async settle(paymentId: string, authority: string, query: Record<string, string>) {
     const found = { id: paymentId };
     let verified = false;
+    let refId: string | null = null;
     try {
-      await this.settleTx(found, authority, query, () => (verified = true));
+      await this.settleTx(found, authority, query, (r) => {
+        verified = true;
+        refId = r;
+      });
     } catch (e) {
-      // Money taken at the gateway but our side failed: tell finance and support now
-      // (reference spec §8). The payment stays pending, so reconcile retries it.
+      // Money taken at the gateway but our side failed: tell finance, support and the super
+      // admin now (reference spec §8). The payment stays pending with verified_at set, so the
+      // recovery job retries it and, if it still fails, credits the user's wallet (DEC-081).
       if (verified) {
         this.log.error(`payment ${paymentId} verified at gateway but activation failed: ${(e as Error).message}`);
+        await this.db.update(payments).set({ verifiedAt: sql`coalesce(${payments.verifiedAt}, now())`, gatewayRefId: sql`coalesce(${payments.gatewayRefId}, ${refId})` }).where(eq(payments.id, paymentId));
         await this.notifications
-          .alertStaff(['finance_admin', 'support_agent'], 'payment_activation_failed', { key: `payment:${paymentId}`, paymentId })
+          .alertStaff(['finance_admin', 'support_agent', 'super_admin'], 'payment_activation_failed', { key: `payment:${paymentId}`, paymentId })
           .catch((err: unknown) => this.log.error(`staff alert failed: ${String(err)}`));
       }
       throw e;
     }
+    await this.noticeDuplicate(paymentId);
   }
 
-  private async settleTx(found: { id: string }, authority: string, query: Record<string, string>, onVerified: () => void) {
+  /** A product bought again while already owned for ever: markPaid moved the money to the wallet; tell the user and finance. */
+  private async noticeDuplicate(paymentId: string) {
+    const [p] = await this.db.select().from(payments).where(eq(payments.id, paymentId));
+    const raw = (p?.gatewayRaw ?? {}) as Record<string, unknown>;
+    if (!p || raw['creditedToWallet'] !== 'duplicate') return;
+    await this.walletCreditNotices(p, 'خرید تکراری محصولی که قبلاً داشت');
+  }
+
+  private async walletCreditNotices(p: Payment, reason: string) {
+    const toman = ((p.amountRial - p.discountRial) / 10n).toLocaleString('fa-IR');
+    await this.notifications.notify(p.userId, 'payment_credited_wallet', { toman, paymentId: p.id }, ['in_app', 'sms']);
+    await this.notifications
+      .alertStaff(['finance_admin', 'super_admin'], 'payment_credited_wallet_staff', { key: `credit:${p.id}`, paymentId: p.id, toman, reason })
+      .catch((err: unknown) => this.log.error(`staff alert failed: ${String(err)}`));
+  }
+
+  /**
+   * Recovery (DEC-081), every 10 minutes: payments the gateway confirmed but we could not
+   * activate. Each is activated again without a second gateway verify (verified_at proves it).
+   * When it still fails after RECOVERY_WINDOW_MS, the money goes to the user's wallet, the
+   * user gets an SMS and finance and the super admin are told.
+   */
+  async recoverVerified(now = new Date()): Promise<{ activated: number; credited: number }> {
+    const rows = await this.db
+      .select()
+      .from(payments)
+      .where(and(inArray(payments.status, ['pending', 'cancelled']), isNotNull(payments.verifiedAt), isNotNull(payments.gatewayAuthority)))
+      .limit(200);
+    let activated = 0;
+    let credited = 0;
+    for (const p of rows) {
+      try {
+        await this.settleTx({ id: p.id }, p.gatewayAuthority!, {}, () => undefined, true);
+        const [after] = await this.db.select({ status: payments.status }).from(payments).where(eq(payments.id, p.id));
+        if (after?.status === 'paid') {
+          activated++;
+          await this.noticeDuplicate(p.id);
+          continue;
+        }
+      } catch (e) {
+        this.log.warn(`recovery retry failed for payment ${p.id}: ${(e as Error).message}`);
+      }
+      if (now.getTime() - p.verifiedAt!.getTime() >= RECOVERY_WINDOW_MS && (await this.creditToWallet(p.id, 'activation_failed'))) {
+        credited++;
+        const [fresh] = await this.db.select().from(payments).where(eq(payments.id, p.id));
+        await this.walletCreditNotices(fresh!, 'فعال‌سازی پس از پرداخت انجام نشد');
+      }
+    }
+    if (activated || credited) this.log.log(`payment recovery: ${activated} activated, ${credited} credited to wallet`);
+    return { activated, credited };
+  }
+
+  /** Moves a confirmed payment's money to the user's wallet instead of the purchase. Idempotent with the purchase itself (same ledger key). */
+  private async creditToWallet(paymentId: string, reason: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM ${payments} WHERE ${payments.id} = ${paymentId} FOR UPDATE`);
+      const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId));
+      if (!p || (p.status !== 'pending' && p.status !== 'cancelled')) return false;
+      const payable = p.amountRial - p.discountRial;
+      const clearing = await this.ledger.systemAccountId('gateway_clearing', tx);
+      const wallet = await this.ledger.userWalletAccountId(p.userId, tx);
+      await this.ledger.post(
+        {
+          kind: 'adjustment',
+          idempotencyKey: `payment:${p.id}`,
+          paymentId: p.id,
+          description: 'برگشت پرداخت به کیف پول (فعال‌سازی ناموفق)',
+          lines: [
+            { accountId: clearing, amountRial: payable },
+            { accountId: wallet, amountRial: -payable },
+          ],
+        },
+        tx,
+      );
+      await tx.delete(discountRedemptions).where(eq(discountRedemptions.paymentId, p.id));
+      await tx
+        .update(payments)
+        .set({ status: 'paid', paidAt: new Date(), gatewayRaw: { creditedToWallet: reason, before: p.gatewayRaw ?? null } })
+        .where(eq(payments.id, p.id));
+      return true;
+    });
+  }
+
+  /**
+   * `alreadyVerified`: the gateway confirmed this payment earlier (verified_at is set), so
+   * it is not asked again. A second verify can answer "already verified" or time out, and
+   * must never turn money we hold into a failed payment.
+   */
+  private async settleTx(found: { id: string }, authority: string, query: Record<string, string>, onVerified: (refId: string) => void, alreadyVerified = false) {
     await this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT 1 FROM ${payments} WHERE ${payments.id} = ${found.id} FOR UPDATE`);
       const [p] = await tx.select().from(payments).where(eq(payments.id, found.id));
       // "cancelled" = expired while the user was still at the gateway: still verify, the money may have arrived.
       if (!p || (p.status !== 'pending' && p.status !== 'cancelled')) return;
-      const result = await this.gateway.verify({ authority, amountRial: p.amountRial - p.discountRial, query });
-      if (result.ok) onVerified();
+      const result = alreadyVerified && p.verifiedAt ? { ok: true as const, refId: p.gatewayRefId ?? `recovered:${p.id}`, raw: { recovered: true } } : await this.gateway.verify({ authority, amountRial: p.amountRial - p.discountRial, query });
+      if (result.ok) onVerified(result.refId);
       if (!result.ok) {
         await tx.update(payments).set({ status: 'failed', gatewayRaw: { reason: result.reason, raw: result.raw } }).where(eq(payments.id, p.id));
         await tx.delete(discountRedemptions).where(eq(discountRedemptions.paymentId, p.id));
@@ -422,6 +520,31 @@ export class PaymentsService {
       const [prod] = await tx.select({ accessDays: products.accessDays }).from(products).where(eq(products.id, p.productId!));
       const now = new Date();
       const current = own.rows[0] ? { endsAt: own.rows[0].ends_at === null ? null : new Date(own.rows[0].ends_at) } : null;
+      if (current && current.endsAt === null && p.gateway !== 'wallet' && p.gateway !== 'none') {
+        // Already owned for ever (two gateway payments for the same product): the money goes to the wallet (DEC-081).
+        const payable = p.amountRial - p.discountRial;
+        const revenue = await this.ledger.systemAccountId('course_revenue', tx);
+        const wallet = await this.ledger.userWalletAccountId(p.userId, tx);
+        await this.ledger.post(
+          {
+            kind: 'adjustment',
+            idempotencyKey: `duplicate:${p.id}`,
+            paymentId: p.id,
+            description: 'خرید تکراری؛ برگشت به کیف پول',
+            lines: [
+              { accountId: revenue, amountRial: payable },
+              { accountId: wallet, amountRial: -payable },
+            ],
+          },
+          tx,
+        );
+        const [dup] = await tx
+          .update(payments)
+          .set({ gatewayRaw: { creditedToWallet: 'duplicate', raw: (raw ?? null) as object } })
+          .where(eq(payments.id, p.id))
+          .returning();
+        return dup!;
+      }
       const endsAt = extendAccess(current, prod!.accessDays, now);
       const source = p.gateway === 'wallet' ? 'wallet_purchase' : 'purchase';
       await tx

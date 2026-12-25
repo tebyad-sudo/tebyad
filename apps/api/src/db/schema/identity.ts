@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
   bigserial,
+  date,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, updatedAt } from './_common.js';
 
@@ -168,4 +169,19 @@ export const auditLogs = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('audit_logs_entity_idx').on(t.entityType, t.entityId)],
+);
+
+/**
+ * Months (Tehran calendar month, first day) in which a user used the app. Written at
+ * most once per session touch; feeds the "super loyal" tier (reference spec §8.1).
+ */
+export const userActiveMonths = pgTable(
+  'user_active_months',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    month: date('month').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.month] })],
 );

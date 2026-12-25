@@ -6,7 +6,7 @@ import { formatDateTime } from "@/lib/format";
 import { toApiError, useApi } from "@/lib/use-api";
 import { Button, Card, ErrorCard, ErrorText, Loading, SecondaryButton, Textarea } from "./ui";
 
-interface Thread { id: string; subject: string; status: string; messages: { id: string; body: string; isStaff: boolean; createdAt: string }[] }
+interface Thread { id: string; subject: string; status: string; rating: number | null; messages: { id: string; body: string; isStaff: boolean; createdAt: string }[] }
 
 /** One conversation; used by the user (`/support/tickets`) and by staff (`/admin/support/tickets`). */
 export function TicketThread({ id, base, staff = false }: { id: string; base: string; staff?: boolean }) {
@@ -30,6 +30,15 @@ export function TicketThread({ id, base, staff = false }: { id: string; base: st
     try {
       if (staff) await api(`${base}/${id}`, { method: "PUT", json: { status: "closed" } });
       else await api(`${base}/${id}/close`, { method: "POST" });
+      t.reload();
+    } catch (err) {
+      setError(toApiError(err).message);
+    }
+  }
+
+  async function rate(rating: number) {
+    try {
+      await api(`${base}/${id}/rating`, { method: "POST", json: { rating } });
       t.reload();
     } catch (err) {
       setError(toApiError(err).message);
@@ -61,6 +70,25 @@ export function TicketThread({ id, base, staff = false }: { id: string; base: st
         </form>
       ) : (
         <p className="text-sm text-muted">این تیکت بسته شده است.</p>
+      )}
+      {staff && t.data.rating !== null && <p className="text-sm text-muted">امتیاز کاربر: {t.data.rating} از ۵</p>}
+      {!staff && t.data.messages.some((m) => m.isStaff) && (
+        <Card className="space-y-2">
+          {t.data.rating === null ? (
+            <>
+              <p className="text-sm">از پاسخ پشتیبانی چقدر راضی بودید؟</p>
+              <div className="flex gap-2" role="group" aria-label="امتیاز ۱ تا ۵">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <SecondaryButton key={n} type="button" aria-label={`${n} از ۵`} onClick={() => void rate(n)}>
+                    {"★".repeat(n)}
+                  </SecondaryButton>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-muted">ممنون از امتیاز شما ({t.data.rating} از ۵).</p>
+          )}
+        </Card>
       )}
     </div>
   );

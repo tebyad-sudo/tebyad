@@ -181,6 +181,38 @@ export class AdminClinicalMediaController {
   }
 }
 
+const INLINE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const inlineKey = (file: string) => `clinical/inline/${file}`;
+
+/**
+ * Pictures inside article text (from Word, DEC-084). Content-addressed and shared by
+ * all articles, so the same picture in 3000 files is stored once. Public like the
+ * gallery: the URL is an unguessable hash; the protected part is the text itself.
+ */
+@Injectable()
+export class ClinicalInlineImages {
+  constructor(private readonly storage: StorageProvider) {}
+
+  async save(bytes: Buffer, contentType: string): Promise<string | null> {
+    const ext = INLINE_EXT[contentType];
+    if (!ext) return null;
+    const file = `${sha256Hex(bytes).slice(0, 32)}.${ext}`;
+    if ((await this.storage.size(inlineKey(file))) === null) await this.storage.put(inlineKey(file), bytes);
+    return `/api/media/clinical-inline/${file}`;
+  }
+}
+
+@Controller('media/clinical-inline')
+export class ClinicalInlineController {
+  constructor(private readonly storage: StorageProvider) {}
+
+  @Public()
+  @Get(':file')
+  async file(@Param('file', { schema: z.string().regex(PRODUCT_FILE) }) file: string, @Req() req: Request, @Res() res: Response) {
+    await sendStored(this.storage, inlineKey(file), res, { rangeHeader: req.headers.range, cache: 'public' });
+  }
+}
+
 @Controller('media/clinical/:id')
 export class ClinicalMediaController {
   constructor(

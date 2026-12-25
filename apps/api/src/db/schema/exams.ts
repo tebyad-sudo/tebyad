@@ -39,8 +39,10 @@ export const exams = pgTable('exams', {
   year: smallint('year'),
   /** DEC-033: example +3 per correct, wrong = -1/3 of this. */
   pointsPerQuestion: integer('points_per_question').notNull().default(3),
-  /** Pass badge when score > pass_score. Null = no badge (threshold for other exams is open). */
+  /** Fixed pass mark (score > pass_score). Wins over pass_percent when set. */
   passScore: integer('pass_score'),
+  /** Relative pass mark, percent of the exam's total points (DEC-082). Null = panel default (`examPassPercent`). */
+  passPercent: smallint('pass_percent'),
   isPublished: boolean('is_published').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

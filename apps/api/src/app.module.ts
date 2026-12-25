@@ -24,6 +24,7 @@ import { CoursesModule } from './modules/courses/courses.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { SupportModule } from './modules/support/support.module.js';
 import { KpiModule } from './modules/kpi/kpi.module.js';
+import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { LegacyModule } from './modules/legacy/legacy-media.controller.js';
@@ -68,6 +69,7 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     NotificationsModule,
     SupportModule,
     KpiModule,
+    LoyaltyModule,
     MaintenanceModule,
     AdminModule,
     AssistantModule,

@@ -10,7 +10,7 @@ import type { StorageProvider } from '../storage/storage.js';
  * at `products/<id>/public/<hash>.<ext>` and are served to anyone.
  */
 export const FILE_TYPES = {
-  image: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' },
+  image: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' },
   audio: { mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg' },
   book: { pdf: 'application/pdf', epub: 'application/epub+zip' },
 } as const;
@@ -18,7 +18,7 @@ export type FileType = keyof typeof FILE_TYPES;
 
 const ALL_MIME: Record<string, string> = { ...FILE_TYPES.image, ...FILE_TYPES.audio, ...FILE_TYPES.book };
 /** File names are content hashes we generate; nothing else is accepted in URLs. */
-export const PRODUCT_FILE = /^[a-f0-9]{32}\.(jpg|jpeg|png|webp|mp3|m4a|ogg|pdf|epub)$/;
+export const PRODUCT_FILE = /^[a-f0-9]{32}\.(jpg|jpeg|png|webp|gif|mp3|m4a|ogg|pdf|epub)$/;
 
 export const productFileKey = (productId: string, file: string) => `products/${productId}/${file}`;
 export const productPublicKey = (productId: string, file: string) => `products/${productId}/public/${file}`;

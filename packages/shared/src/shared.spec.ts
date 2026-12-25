@@ -209,7 +209,7 @@ describe('evaluateCertificate (DEC-042)', () => {
   ];
   const t = (d: number) => new Date(2026, 0, d);
 
-  it('requires > 50% and all videos watched', () => {
+  it('requires >= 50% and all videos watched', () => {
     const attempts = [
       { quizId: 'q1', score: 6, maxScore: 10, submittedAt: t(1) },
       { quizId: 'q2', score: 5, maxScore: 10, submittedAt: t(1) },
@@ -222,9 +222,11 @@ describe('evaluateCertificate (DEC-042)', () => {
     expect(evaluateCertificate({ quizzes, attempts, totalVideos: 3, completedVideos: 2 }).eligible).toBe(false);
   });
 
-  it('exactly 50% is not enough', () => {
+  it('exactly 50% is enough (owner 12-25), just under is not', () => {
     const attempts = [{ quizId: 'q1', score: 10, maxScore: 10, submittedAt: t(1) }];
-    expect(evaluateCertificate({ quizzes, attempts, totalVideos: 1, completedVideos: 1 }).eligible).toBe(false);
+    expect(evaluateCertificate({ quizzes, attempts, totalVideos: 1, completedVideos: 1 }).eligible).toBe(true);
+    const under = [{ quizId: 'q1', score: 9, maxScore: 10, submittedAt: t(1) }, { quizId: 'q2', score: 0.9, maxScore: 10, submittedAt: t(1) }];
+    expect(evaluateCertificate({ quizzes, attempts: under, totalVideos: 1, completedVideos: 1 }).eligible).toBe(false);
   });
 
   it('supports best vs last attempt policy', () => {

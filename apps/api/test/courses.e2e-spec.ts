@@ -140,7 +140,7 @@ describe('courses (e2e)', () => {
     const half = await http().post(`/api/quizzes/${quizId}/attempts`).set(bearer(token)).send({ answers: [0, 0] }).expect(201);
     expect(half.body).toMatchObject({ score: 1, maxScore: 2 });
     status = await http().get(`/api/courses/${courseId}/certificate`).set(bearer(token)).expect(200);
-    expect(status.body).toMatchObject({ scorePercent: 50, eligible: false }); // must be strictly above 50
+    expect(status.body).toMatchObject({ scorePercent: 50, eligible: true }); // owner 12-25 (DEC-082): 50% or more passes, best score counts
     await http().post(`/api/quizzes/${quizId}/attempts`).set(bearer(token)).send({ answers: [0, 2] }).expect(201);
 
     const cert = await http().post(`/api/courses/${courseId}/certificate`).set(bearer(token)).expect(201);

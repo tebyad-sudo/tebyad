@@ -159,4 +159,16 @@ describe('hybrid search and AI assistant (e2e)', () => {
     const review = await http().get('/api/admin/assistant/review').query({ filter: 'unhelpful' }).set(bearer(admin.token)).expect(200);
     expect(review.body.some((r: { id: string }) => r.id === ok.body.id)).toBe(true);
   });
+
+  it('without a subscription everyone still gets one question a day (owner 12-25)', async () => {
+    const res = await login(app, fakeMobile());
+    const token = res.body.token as string;
+    await db.execute(sql`UPDATE subscription_periods SET revoked_at = now() WHERE user_id = ${res.body.user.id}`);
+    await http().patch('/api/me').set(bearer(token)).send({ firstName: 'رضا', lastName: 'نمونه', academicLevel: 'انترن', university: 'دانشگاه نمونه' }).expect(200);
+    const status = await http().get('/api/assistant/status').set(bearer(token)).expect(200);
+    expect(status.body).toMatchObject({ subscriptionActive: false, dailyLimit: 1, usedToday: 0 });
+    await http().post('/api/assistant/ask').set(bearer(token)).send({ question: 'درمان هایپرتانسیون چیست؟' }).expect(200);
+    const over = await http().post('/api/assistant/ask').set(bearer(token)).send({ question: 'تعریف هایپرتانسیون چیست؟' }).expect(402);
+    expect(over.body.code).toBe('ASSISTANT_FREE_LIMIT');
+  });
 });

@@ -44,6 +44,9 @@ export class ReconcileService implements OnModuleInit {
     this.jobs.handle(QUEUES.paymentExpire, async () => {
       await this.payments.expirePending();
     }, '*/5 * * * *');
+    this.jobs.handle(QUEUES.paymentRecover, async () => {
+      await this.payments.recoverVerified();
+    }, '*/10 * * * *');
   }
 
   async run(): Promise<ReconcileReport> {

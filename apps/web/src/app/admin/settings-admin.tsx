@@ -89,6 +89,9 @@ interface FunnelSettings {
   examsFreeToTake: boolean;
   examExplanationRequiresSubscription: boolean;
   supportNewTicketSms: boolean;
+  assistantDailyLimitFree: number;
+  assistantDailyLimitSubscriber: number;
+  examPassPercent: number;
 }
 
 const FUNNEL_FIELDS: { key: keyof FunnelSettings; label: string }[] = [
@@ -99,6 +102,9 @@ const FUNNEL_FIELDS: { key: keyof FunnelSettings; label: string }[] = [
   { key: "winbackDiscountPercent", label: "درصد تخفیف بازگشت (۰ = خاموش)" },
   { key: "renewalCodeValidDays", label: "اعتبار کدهای خودکار (روز)" },
   { key: "expiryGraceHours", label: "فرجه بعد از پایان برای کاربر داخل اپ (ساعت، ۰ = خاموش)" },
+  { key: "assistantDailyLimitFree", label: "دستیار هوشمند: پرسش روزانه بدون اشتراک (۰ = فقط مشترک‌ها)" },
+  { key: "assistantDailyLimitSubscriber", label: "دستیار هوشمند: پرسش روزانه مشترک‌ها" },
+  { key: "examPassPercent", label: "حد قبولی پیش‌فرض آزمون (درصد از کل نمره، ۰ = بدون نشان قبولی)" },
 ];
 
 /** Renewal funnel (PAY-02) and exam paywall (EXAM-01) switches, with the funnel's results. */

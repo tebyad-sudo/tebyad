@@ -8,6 +8,7 @@ import { CatalogAdmin } from "./catalog/catalog-admin";
 import { ContentAdmin } from "./content-admin";
 import { FinanceAdmin } from "./finance-admin";
 import { KpiAdmin } from "./kpi-admin";
+import { LoyaltyAdmin, ManualEntriesAdmin } from "./marketing-admin";
 import { SupportAdmin } from "./support-admin";
 import { MfaGate } from "./mfa-gate";
 import { SecurityAdmin } from "./security-admin";
@@ -18,6 +19,7 @@ const SECTIONS = [
   { key: "kpi", label: "داشبورد", role: ["finance_admin", "ads_admin", "content_admin", "support_agent", "tech_admin"] },
   { key: "catalog", label: "محصولات", role: ["content_admin", "finance_admin"] },
   { key: "content", label: "محتوا", role: "content_admin" },
+  { key: "marketing", label: "مارکتینگ", role: ["ads_admin", "finance_admin"] },
   { key: "finance", label: "مالی", role: "finance_admin" },
   { key: "support", label: "پشتیبانی", role: "support_agent" },
   { key: "users", label: "کاربران", role: ["support_agent", "finance_admin"] },
@@ -65,6 +67,12 @@ export function AdminPanel() {
         {current === "kpi" && <KpiAdmin />}
         {current === "catalog" && <CatalogAdmin />}
         {current === "content" && <ContentAdmin />}
+        {current === "marketing" && (
+          <div className="space-y-5">
+            {canSee(roles, "ads_admin") && <LoyaltyAdmin />}
+            <ManualEntriesAdmin />
+          </div>
+        )}
         {current === "finance" && <FinanceAdmin />}
         {current === "support" && <SupportAdmin />}
         {current === "users" && <UsersAdmin isSuper={isSuper} />}

@@ -16,6 +16,7 @@ import { SettingsService } from '../settings/settings.service.js';
 const body = z.string().trim().min(2).max(5000);
 const createSchema = z.object({ subject: z.string().trim().min(3).max(150), category: z.enum(['account', 'payment', 'content', 'technical', 'other']).default('other'), body });
 const messageSchema = z.object({ body });
+const ratingSchema = z.object({ rating: z.number().int().min(1).max(5) });
 const staffUpdateSchema = z.object({ status: z.enum(['open', 'waiting_user', 'waiting_staff', 'closed']), assignedTo: z.uuid().nullable().optional() });
 const listSchema = z.object({
   status: z.enum(['open', 'waiting_user', 'waiting_staff', 'closed']).optional(),
@@ -89,6 +90,23 @@ export class SupportService {
     return { ok: true };
   }
 
+  /**
+   * CSAT (reference spec §8.2): the user rates the answer 1-5, once, after support
+   * has replied. Feeds the support KPI "rating".
+   */
+  async rate(userId: string, id: string, rating: number) {
+    const t = await this.ticket(id, userId);
+    if (t.rating !== null) throw new ApiError(HttpStatus.CONFLICT, 'TICKET_ALREADY_RATED', 'به این تیکت قبلاً امتیاز داده‌اید');
+    const [staff] = await this.db
+      .select({ id: ticketMessages.id })
+      .from(ticketMessages)
+      .where(and(eq(ticketMessages.ticketId, id), eq(ticketMessages.isStaff, true)))
+      .limit(1);
+    if (!staff) throw new ApiError(HttpStatus.CONFLICT, 'TICKET_NOT_ANSWERED', 'پس از پاسخ پشتیبانی می‌توانید امتیاز بدهید');
+    await this.db.update(supportTickets).set({ rating, ratedAt: new Date() }).where(eq(supportTickets.id, id));
+    return { ok: true, rating };
+  }
+
   // staff
   async list(q: z.infer<typeof listSchema>) {
     return this.db
@@ -149,6 +167,11 @@ export class SupportController {
   @Post(':id/close')
   close(@CurrentAuth() auth: AuthContext, @Param('id', { schema: z.uuid() }) id: string) {
     return this.svc.close(auth.userId, id);
+  }
+
+  @Post(':id/rating')
+  rate(@CurrentAuth() auth: AuthContext, @Param('id', { schema: z.uuid() }) id: string, @Body({ schema: ratingSchema }) dto: z.infer<typeof ratingSchema>) {
+    return this.svc.rate(auth.userId, id, dto.rating);
   }
 }
 

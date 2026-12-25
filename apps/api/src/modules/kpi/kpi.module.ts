@@ -1,8 +1,13 @@
-import { Controller, Get, Injectable, Module, Query, Res } from '@nestjs/common';
-import type { Response } from 'express';
-import { sql } from 'drizzle-orm';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Injectable, Module, Param, Post, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { buildXlsx, XLSX_MIME } from '../../common/xlsx.js';
+import { ApiError } from '../../common/errors.js';
+import { clientIp } from '../../common/request-info.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
+import { manualFinancialEntries } from '../../db/schema/index.js';
+import { AuditService } from '../audit/audit.service.js';
 import { type AuthContext, CurrentAuth } from '../auth/auth.guard.js';
 import { type AdminRole, Roles } from '../auth/roles.js';
 
@@ -93,8 +98,14 @@ export class KpiService {
         count(*) FILTER (WHERE EXISTS (SELECT 1 FROM payments p WHERE p.user_id = e.user_id AND p.purpose = 'subscription' AND p.status = 'paid'
                                        AND p.paid_at >= e.ends_at - interval '30 days' AND p.paid_at < e.ends_at + interval '30 days'))::int AS renewed
       FROM ended e`);
+    const manual = await this.one<{ income: string | null; expense: string | null }>(sql`
+      SELECT sum(amount_rial) FILTER (WHERE kind IN ('ads_income', 'b2b_income', 'other_income')) AS income,
+             sum(amount_rial) FILTER (WHERE kind IN ('ad_spend', 'other_expense')) AS expense
+      FROM manual_financial_entries WHERE occurred_on >= ${from}::date AND occurred_on <= ${to}::date`);
     const total = Number(rev.total ?? 0);
     return [
+      { key: 'other_income', label: 'درآمد خارج از اپ (تبلیغات، سازمانی؛ ثبت دستی)', value: Number(manual.income ?? 0), unit: 'rial' },
+      { key: 'manual_expense', label: 'هزینه‌های ثبت‌شده (تبلیغات و سایر)', value: Number(manual.expense ?? 0), unit: 'rial' },
       { key: 'mrr', label: 'MRR (درآمد ماهانه تکرارشونده)', value: Number(mrr.mrr ?? 0), unit: 'rial' },
       { key: 'arr', label: 'ARR (سالانه)', value: Number(mrr.mrr ?? 0) * 12, unit: 'rial' },
       { key: 'revenue', label: 'درآمد بازه (بدون شارژ کیف پول)', value: total, unit: 'rial' },
@@ -128,7 +139,21 @@ export class KpiService {
     const utm = await this.one<{ touches: number; paid: number }>(sql`
       SELECT (SELECT count(*)::int FROM utm_touches WHERE created_at >= ${from} AND created_at < ${to}) AS touches,
              (SELECT count(*)::int FROM payments WHERE utm_touch_id IS NOT NULL AND status = 'paid' AND paid_at >= ${from} AND paid_at < ${to}) AS paid`);
+    // Advertising spend is entered by hand (manual_financial_entries); CAC and ROAS need it.
+    const ads = await this.one<{ spend: string | null; new_buyers: number; revenue: string | null; utm_revenue: string | null }>(sql`
+      SELECT (SELECT sum(amount_rial) FROM manual_financial_entries WHERE kind = 'ad_spend' AND occurred_on >= ${from}::date AND occurred_on <= ${to}::date) AS spend,
+             (SELECT count(*)::int FROM (SELECT user_id FROM payments WHERE status = 'paid' AND purpose <> 'wallet_topup' AND amount_rial > discount_rial
+                GROUP BY user_id HAVING min(paid_at) >= ${from} AND min(paid_at) < ${to}) f) AS new_buyers,
+             (SELECT sum(amount_rial - discount_rial) FROM payments WHERE status = 'paid' AND purpose <> 'wallet_topup' AND paid_at >= ${from} AND paid_at < ${to}) AS revenue,
+             (SELECT sum(amount_rial - discount_rial) FROM payments WHERE status = 'paid' AND purpose <> 'wallet_topup' AND utm_touch_id IS NOT NULL AND paid_at >= ${from} AND paid_at < ${to}) AS utm_revenue`);
+    const spend = Number(ads.spend ?? 0);
+    const ratio = (n: number) => (spend > 0 ? Math.round((n / spend) * 100) / 100 : null);
     return [
+      { key: 'ad_spend', label: 'هزینه تبلیغات (ثبت دستی)', value: spend, unit: 'rial' },
+      { key: 'cac', label: 'CAC (هزینه جذب هر خریدار جدید)', value: spend > 0 && ads.new_buyers > 0 ? Math.round(spend / ads.new_buyers) : null, unit: 'rial' },
+      { key: 'new_buyers', label: 'خریدار جدید (اولین خرید)', value: ads.new_buyers, unit: 'count' },
+      { key: 'roas', label: 'ROAS کل (درآمد ÷ هزینه تبلیغات)', value: ratio(Number(ads.revenue ?? 0)) },
+      { key: 'roas_utm', label: 'ROAS کمپین‌ها (درآمد منتسب به UTM ÷ هزینه)', value: ratio(Number(ads.utm_revenue ?? 0)) },
       { key: 'promo_conversion', label: 'نرخ تبدیل کد تخفیف', value: pct(promo.paid, promo.used), unit: 'percent' },
       { key: 'promo_paid', label: 'خرید موفق با کد تخفیف', value: promo.paid, unit: 'count' },
       { key: 'renewal_codes', label: 'کد تمدید خودکار صادرشده', value: funnel.renewal, unit: 'count' },
@@ -180,6 +205,9 @@ export class KpiService {
              (SELECT avg(extract(epoch FROM (updated_at - created_at)) / 3600)::float8 FROM support_tickets WHERE status = 'closed' AND updated_at >= ${from} AND updated_at < ${to}) AS mttr_h,
              (SELECT count(*)::int FROM support_tickets WHERE status = 'waiting_staff') AS waiting,
              (SELECT count(DISTINCT user_id)::int FROM sessions WHERE last_seen_at > now() - interval '30 days') AS mau`);
+    const csat = await this.one<{ avg: number | null; n: number; happy: number }>(sql`
+      SELECT avg(rating)::float8 AS avg, count(*)::int AS n, count(*) FILTER (WHERE rating >= 4)::int AS happy
+      FROM support_tickets WHERE rating IS NOT NULL AND rated_at >= ${from} AND rated_at < ${to}`);
     const r1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
     return [
       { key: 'tickets_opened', label: 'تیکت ثبت‌شده', value: t.opened, unit: 'count' },
@@ -187,6 +215,8 @@ export class KpiService {
       { key: 'frt', label: 'میانگین زمان اولین پاسخ (FRT)', value: r1(t.frt_h), unit: 'hours' },
       { key: 'tickets_closed', label: 'تیکت بسته‌شده', value: t.closed, unit: 'count' },
       { key: 'mttr', label: 'میانگین زمان حل (MTTR)', value: r1(t.mttr_h), unit: 'hours' },
+      { key: 'csat_avg', label: 'میانگین رضایت از پاسخ (از ۵)', value: r1(csat.avg), unit: 'count' },
+      { key: 'csat_rate', label: 'رضایت (امتیاز ۴ و ۵)', value: pct(csat.happy, csat.n), unit: 'percent' },
       { key: 'tickets_per_active', label: 'تیکت به ازای ۱۰۰ کاربر فعال ماهانه', value: t.mau > 0 ? Math.round((t.opened / t.mau) * 1000) / 10 : null, unit: 'count' },
     ];
   }
@@ -219,6 +249,20 @@ export function kpiCsv(sections: Partial<Record<KpiSection, Kpi[]>>): string {
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
+const UNIT_LABEL: Record<string, string> = { rial: 'ریال', percent: 'درصد', hours: 'ساعت', count: 'تعداد' };
+
+export function kpiXlsx(sections: Partial<Record<KpiSection, Kpi[]>>, from: Date, to: Date): Buffer {
+  const rows: (string | number | null)[][] = [
+    ['داشبورد شاخص‌های طبیاد', `از ${from.toISOString().slice(0, 10)} تا ${to.toISOString().slice(0, 10)}`],
+    [],
+    ['حوزه', 'شاخص', 'مقدار', 'واحد'],
+  ];
+  for (const [s, list] of Object.entries(sections) as [KpiSection, Kpi[]][]) {
+    for (const k of list) rows.push([SECTION_TITLES[s], k.label, k.value, k.unit ? UNIT_LABEL[k.unit] ?? k.unit : '']);
+  }
+  return buildXlsx(rows, { sheetName: 'KPI' });
+}
+
 const ALL_KPI_ROLES: AdminRole[] = ['finance_admin', 'ads_admin', 'content_admin', 'support_agent', 'tech_admin'];
 
 @Controller('admin/kpis')
@@ -238,6 +282,15 @@ export class KpiController {
     return this.svc.dashboard(auth.roles ?? [], from, to);
   }
 
+  @Get('export.xlsx')
+  async xlsx(@CurrentAuth() auth: AuthContext, @Query({ schema: rangeSchema }) q: z.infer<typeof rangeSchema>, @Res() res: Response) {
+    const { from, to } = this.range(q);
+    const d = await this.svc.dashboard(auth.roles ?? [], from, to);
+    res.setHeader('Content-Type', XLSX_MIME);
+    res.setHeader('Content-Disposition', `attachment; filename="tebyad-kpi-${to.toISOString().slice(0, 10)}.xlsx"`);
+    res.send(kpiXlsx(d.sections, from, to));
+  }
+
   @Get('export.csv')
   async csv(@CurrentAuth() auth: AuthContext, @Query({ schema: rangeSchema }) q: z.infer<typeof rangeSchema>, @Res() res: Response) {
     const { from, to } = this.range(q);
@@ -248,5 +301,74 @@ export class KpiController {
   }
 }
 
-@Module({ controllers: [KpiController], providers: [KpiService] })
+export const MANUAL_ENTRY_KINDS = ['ad_spend', 'ads_income', 'b2b_income', 'other_income', 'other_expense'] as const;
+const entrySchema = z.object({
+  kind: z.enum(MANUAL_ENTRY_KINDS),
+  amountRial: z.string().regex(/^[1-9]\d{0,15}$/),
+  occurredOn: z.iso.date(),
+  campaign: z.string().trim().max(120).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+const entryListSchema = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
+
+/**
+ * Money outside the app (reference spec §8.2): ad spend for CAC/ROAS, advertising and
+ * B2B income. Finance enters and removes rows; each change is audited.
+ */
+@Injectable()
+export class ManualEntriesService {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(q: z.infer<typeof entryListSchema>) {
+    const rows = await this.db
+      .select()
+      .from(manualFinancialEntries)
+      .where(and(q.from ? gte(manualFinancialEntries.occurredOn, q.from) : undefined, q.to ? lte(manualFinancialEntries.occurredOn, q.to) : undefined))
+      .orderBy(desc(manualFinancialEntries.occurredOn), desc(manualFinancialEntries.createdAt))
+      .limit(500);
+    return rows.map((r) => ({ ...r, amountRial: r.amountRial.toString() }));
+  }
+
+  async create(actor: { userId: string; ip: string | null }, dto: z.infer<typeof entrySchema>) {
+    const [row] = await this.db
+      .insert(manualFinancialEntries)
+      .values({ kind: dto.kind, amountRial: BigInt(dto.amountRial), occurredOn: dto.occurredOn, campaign: dto.campaign || null, note: dto.note || null, createdBy: actor.userId })
+      .returning();
+    await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: 'finance.manual_entry.create', entityType: 'manual_financial_entry', entityId: row!.id, after: { ...dto } });
+    return { ...row!, amountRial: row!.amountRial.toString() };
+  }
+
+  async remove(actor: { userId: string; ip: string | null }, id: string) {
+    const [row] = await this.db.delete(manualFinancialEntries).where(eq(manualFinancialEntries.id, id)).returning();
+    if (!row) throw new ApiError(HttpStatus.NOT_FOUND, 'ENTRY_NOT_FOUND', 'ردیف پیدا نشد');
+    await this.audit.log({ actorUserId: actor.userId, ip: actor.ip, action: 'finance.manual_entry.delete', entityType: 'manual_financial_entry', entityId: id, before: { ...row, amountRial: row.amountRial.toString() } });
+  }
+}
+
+@Controller('admin/finance/manual-entries')
+@Roles('finance_admin', 'ads_admin')
+export class ManualEntriesController {
+  constructor(private readonly svc: ManualEntriesService) {}
+
+  @Get()
+  list(@Query({ schema: entryListSchema }) q: z.infer<typeof entryListSchema>) {
+    return this.svc.list(q);
+  }
+
+  @Post()
+  create(@CurrentAuth() auth: AuthContext, @Body({ schema: entrySchema }) dto: z.infer<typeof entrySchema>, @Req() req: Request) {
+    return this.svc.create({ userId: auth.userId, ip: clientIp(req) }, dto);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@CurrentAuth() auth: AuthContext, @Param('id', { schema: z.uuid() }) id: string, @Req() req: Request) {
+    await this.svc.remove({ userId: auth.userId, ip: clientIp(req) }, id);
+  }
+}
+
+@Module({ controllers: [KpiController, ManualEntriesController], providers: [KpiService, ManualEntriesService], exports: [KpiService] })
 export class KpiModule {}

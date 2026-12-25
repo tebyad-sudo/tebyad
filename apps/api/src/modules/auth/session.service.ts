@@ -123,6 +123,8 @@ export class SessionService {
         expiresAt,
       })
       .returning({ id: sessions.id });
+    await tx.execute(sql`INSERT INTO user_active_months (user_id, month)
+      VALUES (${userId}, date_trunc('month', now() AT TIME ZONE 'Asia/Tehran')::date) ON CONFLICT DO NOTHING`);
     return { token, sessionId: row!.id, expiresAt };
   }
 
@@ -139,6 +141,9 @@ export class SessionService {
     if (!s || s.status !== 'active') return null;
     if (Date.now() - s.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
       await this.db.update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, s.id));
+      // Monthly activity for the loyalty tiers (one tiny upsert per touch, at most every 5 minutes).
+      await this.db.execute(sql`INSERT INTO user_active_months (user_id, month)
+        VALUES (${s.userId}, date_trunc('month', now() AT TIME ZONE 'Asia/Tehran')::date) ON CONFLICT DO NOTHING`);
     }
     return { sessionId: s.id, userId: s.userId, mfaVerifiedAt: s.mfaVerifiedAt };
   }

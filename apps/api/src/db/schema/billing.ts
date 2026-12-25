@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -147,6 +148,8 @@ export const payments = pgTable(
     /** Marketing attribution down to the transaction (DEC-054). */
     utmTouchId: uuid('utm_touch_id'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** The gateway confirmed the money but our activation failed; the recovery job retries, then credits the wallet (DEC-081). */
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -204,4 +207,28 @@ export const utmTouches = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('utm_touches_anon_idx').on(t.anonymousId), index('utm_touches_user_idx').on(t.userId)],
+);
+
+/**
+ * Money that does not pass through the app (reference spec §8.2): advertising spend for
+ * CAC/ROAS, advertising and B2B income. Entered by finance in the panel. Integer Rial.
+ */
+export const manualFinancialEntries = pgTable(
+  'manual_financial_entries',
+  {
+    id: id(),
+    kind: text('kind').notNull(),
+    amountRial: rial('amount_rial').notNull(),
+    occurredOn: date('occurred_on').notNull(),
+    /** Campaign name or UTM campaign, to match spend with sales. */
+    campaign: text('campaign'),
+    note: text('note'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('manual_financial_entries_on_idx').on(t.occurredOn),
+    check('manual_entry_kind', sql`${t.kind} IN ('ad_spend', 'ads_income', 'b2b_income', 'other_income', 'other_expense')`),
+    check('manual_entry_positive', sql`${t.amountRial} > 0`),
+  ],
 );

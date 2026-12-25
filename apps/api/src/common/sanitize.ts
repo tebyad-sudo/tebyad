@@ -6,12 +6,19 @@ import sanitizeHtml from 'sanitize-html';
  * stored, because the web app renders it with dangerouslySetInnerHTML.
  * Scripts, event handlers, iframes, styles and javascript: URLs are removed.
  */
+const MATHML_TAGS = [
+  'math', 'mrow', 'mi', 'mn', 'mo', 'mtext', 'mspace', 'mfrac', 'msqrt', 'mroot', 'msup', 'msub', 'msubsup',
+  'munder', 'mover', 'munderover', 'mmultiscripts', 'mprescripts', 'mtable', 'mtr', 'mtd',
+];
+
 const OPTIONS: sanitizeHtml.IOptions = {
   allowedTags: [
     'p', 'br', 'hr', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'mark',
     'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'span', 'div',
     'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
     'a', 'img', 'figure', 'figcaption', 'audio',
+    // MathML Core, for equations from Word (DEC-084). No href/style attributes are allowed on it.
+    ...MATHML_TAGS,
   ],
   allowedAttributes: {
     a: ['href', 'title', 'target', 'rel'],
@@ -20,6 +27,11 @@ const OPTIONS: sanitizeHtml.IOptions = {
     th: ['colspan', 'rowspan'],
     td: ['colspan', 'rowspan'],
     '*': ['dir'],
+    math: ['display', 'alttext'],
+    mo: ['fence', 'separator', 'largeop', 'stretchy'],
+    mi: ['mathvariant'],
+    mfrac: ['linethickness'],
+    mover: ['accent'],
   },
   allowedSchemes: ['https', 'http', 'mailto'],
   allowedSchemesByTag: { img: ['https', 'data'], audio: ['https'] },

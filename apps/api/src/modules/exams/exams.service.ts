@@ -105,6 +105,7 @@ export class ExamsService implements OnModuleInit {
       let questionIds: string[];
       let pointsPerQuestion = 3;
       let passScore: number | null = null;
+      let passPercent: number | null = null;
       let examId: string | null = null;
       let timeLimitSeconds: number | null = null;
 
@@ -119,6 +120,7 @@ export class ExamsService implements OnModuleInit {
         questionIds = rows.map((r) => r.id);
         pointsPerQuestion = exam.pointsPerQuestion;
         passScore = exam.passScore;
+        passPercent = exam.passPercent;
         examId = exam.id;
       } else {
         const where = and(
@@ -133,6 +135,11 @@ export class ExamsService implements OnModuleInit {
         timeLimitSeconds = dto.timeLimitMinutes ? dto.timeLimitMinutes * 60 : null;
       }
       if (questionIds.length === 0) throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'NO_QUESTIONS', 'سؤالی با این شرایط پیدا نشد');
+      // Relative pass mark (owner 12-25): a percent of this attempt's total points, so exams of any length compare fairly.
+      if (passScore === null) {
+        const pct = passPercent ?? (await this.settings.get()).examPassPercent;
+        if (pct > 0) passScore = Math.round((questionIds.length * pointsPerQuestion * pct) / 100);
+      }
 
       const [attempt] = await tx
         .insert(examAttempts)

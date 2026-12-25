@@ -5,6 +5,7 @@ import { ApiError } from '../../common/errors.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
 import { assistantQueries, users } from '../../db/schema/index.js';
 import { ClinicalService } from '../clinical/clinical.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { UsersService } from '../users/users.service.js';
 import { type ChatMessage, LlmClient } from './llm.js';
 import { redactPersonalData } from './redact.js';
@@ -53,6 +54,7 @@ export class AssistantService {
     @Inject(LLM_CLIENT) private readonly llm: LlmClient | null,
     private readonly clinical: ClinicalService,
     private readonly users: UsersService,
+    private readonly settings: SettingsService,
   ) {}
 
   private async usedToday(userId: string): Promise<number> {
@@ -64,6 +66,12 @@ export class AssistantService {
     return r?.n ?? 0;
   }
 
+  /** Owner 12-25: everyone 1 question a day, active subscribers 20 (both in panel settings). */
+  private async dailyLimit(active: boolean) {
+    const s = await this.settings.get();
+    return active ? s.assistantDailyLimitSubscriber : s.assistantDailyLimitFree;
+  }
+
   async status(userId: string) {
     const [u] = await this.db.select({ completed: users.profileCompletedAt }).from(users).where(eq(users.id, userId));
     const access = await this.users.currentAccess(userId);
@@ -71,7 +79,7 @@ export class AssistantService {
       enabled: !!this.llm,
       profileCompleted: !!u?.completed,
       subscriptionActive: access.active,
-      dailyLimit: this.env.ASSISTANT_DAILY_LIMIT,
+      dailyLimit: await this.dailyLimit(access.active),
       usedToday: await this.usedToday(userId),
     };
   }
@@ -80,9 +88,11 @@ export class AssistantService {
     if (!this.llm) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'ASSISTANT_DISABLED', 'دستیار هوشمند هنوز راه‌اندازی نشده است');
     const [u] = await this.db.select({ completed: users.profileCompletedAt, firstName: users.firstName, lastName: users.lastName }).from(users).where(eq(users.id, userId));
     const access = await this.users.currentAccess(userId);
-    if (!access.active) throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'SUBSCRIPTION_REQUIRED', 'برای استفاده از دستیار هوشمند اشتراک فعال لازم است');
+    const limit = await this.dailyLimit(access.active);
+    if (limit === 0) throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'SUBSCRIPTION_REQUIRED', 'برای استفاده از دستیار هوشمند اشتراک فعال لازم است');
     if (!u?.completed) throw new ApiError(HttpStatus.FORBIDDEN, 'PROFILE_REQUIRED', 'برای استفاده از دستیار هوشمند ابتدا پروفایل خود را کامل کنید');
-    if ((await this.usedToday(userId)) >= this.env.ASSISTANT_DAILY_LIMIT) {
+    if ((await this.usedToday(userId)) >= limit) {
+      if (!access.active) throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'ASSISTANT_FREE_LIMIT', 'پرسش رایگان امروز را استفاده کرده‌اید؛ با اشتراک تا ۲۰ پرسش در روز دارید');
       throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'ASSISTANT_DAILY_LIMIT', 'سقف پرسش امروز شما پر شده است. فردا دوباره امتحان کنید');
     }
 

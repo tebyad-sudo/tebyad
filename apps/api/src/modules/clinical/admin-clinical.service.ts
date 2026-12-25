@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, ilike, sql } from 'drizzle-orm';
+import { normalizePersian } from '@tebyad/shared';
 import { ApiError } from '../../common/errors.js';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
 import { InjectDb, type Db } from '../../db/database.module.js';
@@ -142,6 +143,16 @@ export class AdminClinicalService {
     const title = sanitizePlain(input.title);
     const summary = input.summary ? sanitizePlain(input.summary) : null;
     return { title, summary, sections, ...buildSearchColumns(title, summary, sections) };
+  }
+
+  /** Same title (normalized) in the same category: how bulk Word import spots a file sent twice. */
+  async findByTitle(categoryId: string, title: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ id: clinicalArticles.id })
+      .from(clinicalArticles)
+      .where(and(eq(clinicalArticles.categoryId, categoryId), eq(clinicalArticles.searchTitle, normalizePersian(title))))
+      .limit(1);
+    return row?.id ?? null;
   }
 
   async createArticle(input: ArticleInput, actor: Actor, publish = false) {

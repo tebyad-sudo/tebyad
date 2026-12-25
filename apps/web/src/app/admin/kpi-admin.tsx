@@ -23,7 +23,7 @@ function show(k: Kpi): string {
   return formatNumber(k.value);
 }
 
-/** Management dashboard (reference spec §8.2): sections follow the admin's roles; CSV opens in Excel. */
+/** Management dashboard (reference spec §8.2): sections follow the admin's roles; real .xlsx export (CSV kept). */
 export function KpiAdmin() {
   const [days, setDays] = useState(30);
   const [custom, setCustom] = useState<{ from: string; to: string }>({ from: "", to: "" });
@@ -46,8 +46,11 @@ export function KpiAdmin() {
         ))}
         <Input label="از تاریخ" type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
         <Input label="تا تاریخ" type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
-        <a className="ms-auto text-sm text-brand" href={`/api/admin/kpis/export.csv?${query}`}>
-          خروجی اکسل (CSV)
+        <a className="ms-auto text-sm text-brand" href={`/api/admin/kpis/export.xlsx?${query}`}>
+          خروجی اکسل
+        </a>
+        <a className="text-sm text-muted" href={`/api/admin/kpis/export.csv?${query}`}>
+          CSV
         </a>
       </Card>
       {d.error && <ErrorCard error={d.error} />}

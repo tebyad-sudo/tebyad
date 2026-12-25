@@ -23,6 +23,7 @@ export const QUEUES = {
   paymentExpire: 'payment-expire',
   subscriptionReminder: 'subscription-reminder',
   renewalFunnel: 'renewal-funnel',
+  paymentRecover: 'payment-recover',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

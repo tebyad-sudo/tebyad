@@ -1,5 +1,7 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import mammoth from 'mammoth';
 import { sanitizePlain, sanitizeRichHtml } from '../../common/sanitize.js';
+import { extractEquations, restoreEquations } from './omml.js';
 import type { ArticleSection } from './search-text.js';
 
 export interface ParsedArticle {
@@ -9,25 +11,63 @@ export interface ParsedArticle {
   warnings: string[];
 }
 
+/** Stores one picture from the file and returns its URL, or null to drop it. */
+export type ImageSaver = (bytes: Buffer, contentType: string) => Promise<string | null>;
+
+/** Picture types browsers show. Word's EMF/WMF (old equation pictures, clip art) are not. */
+const WEB_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']); // never SVG: it can carry script
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
 /**
- * Word -> article (DEC-026: one file = one article with standard headings).
+ * Word -> article (DEC-026: one file = one article with standard headings; DEC-084 bulk import).
  *
  * Rules:
  * - The first "Title" or Heading 1 paragraph is the article title (falls back to the file name).
  * - Every Heading 1/2 starts a new section; its text is the section heading.
  * - Text before the first section heading becomes the summary.
- * - Output HTML is sanitized. Images are kept inline (data URIs) for now;
- *   moving them to object storage is a follow-up (see docs/tasks).
+ * - Tables are kept (with merged cells); equations become MathML (omml.ts);
+ *   pictures go to object storage through `saveImage` (data URIs without it).
+ * - Output HTML is sanitized.
  */
-export async function parseWordArticle(buffer: Buffer, fileName: string): Promise<ParsedArticle> {
+export async function parseWordArticle(buffer: Buffer, fileName: string, saveImage?: ImageSaver): Promise<ParsedArticle> {
+  const warnings: string[] = [];
+  let input = buffer;
+  let maths: string[] = [];
+  try {
+    const files = unzipSync(new Uint8Array(buffer));
+    const doc = files['word/document.xml'];
+    if (doc) {
+      const extracted = extractEquations(strFromU8(doc));
+      if (extracted.maths.length > 0) {
+        maths = extracted.maths;
+        files['word/document.xml'] = strToU8(extracted.xml);
+        input = Buffer.from(zipSync(files));
+      }
+    }
+  } catch {
+    warnings.push('فرمول‌های فایل خوانده نشد');
+  }
+  let dropped = 0;
   const result = await mammoth.convertToHtml(
-    { buffer },
+    { buffer: input },
     {
       styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h3:fresh"],
+      convertImage: mammoth.images.imgElement(async (image) => {
+        const type = image.contentType.toLowerCase();
+        const bytes = await image.readAsBuffer();
+        if (!WEB_IMAGES.has(type) || bytes.length > MAX_IMAGE_BYTES) {
+          dropped++;
+          return { src: '' };
+        }
+        if (!saveImage) return { src: `data:${type};base64,${bytes.toString('base64')}` };
+        return { src: (await saveImage(bytes, type)) ?? '' };
+      }),
     },
   );
-  const warnings = result.messages.filter((m) => m.type === 'warning').map((m) => m.message);
-  return splitHtmlIntoArticle(result.value, fileName, warnings);
+  if (dropped > 0) warnings.push(`${dropped} تصویر با قالب EMF/WMF/SVG یا بزرگ‌تر از ۸ مگابایت حذف شد؛ آن را PNG/JPG کنید`);
+  warnings.push(...result.messages.filter((m) => m.type === 'warning').map((m) => m.message));
+  const html = restoreEquations(result.value.replace(/<img src=""[^>]*>/g, ''), maths);
+  return splitHtmlIntoArticle(html, fileName, warnings);
 }
 
 /** Exported for unit tests: splits mammoth HTML on h1/h2 boundaries. */

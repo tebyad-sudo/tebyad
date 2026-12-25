@@ -7,6 +7,7 @@ import { AppNav } from "@/components/app-nav";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { ClientErrorReporter } from "@/components/error-reporter";
 import { OnboardingTour } from "@/components/onboarding-tour";
+import { ConnectionBanner } from "@/components/connection-banner";
 
 export const metadata: Metadata = {
   title: { default: "طبیاد", template: "%s | طبیاد" },
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="fa" dir="rtl" className="h-full antialiased">
       <body className="flex min-h-full flex-col">
+        <ConnectionBanner />
         <SiteHeader />
         <div className="mx-auto flex w-full max-w-6xl flex-1">
           <AppNav />
