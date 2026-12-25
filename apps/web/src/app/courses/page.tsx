@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { CourseList } from "./course-list";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "دوره‌ها" };
-
+/** Courses now live in the library with every other product kind (ADR-0015). */
 export default function CoursesPage() {
-  return <CourseList />;
+  redirect("/library?kind=course");
 }

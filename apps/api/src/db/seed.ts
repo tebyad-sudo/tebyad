@@ -5,6 +5,9 @@
  * articles are placeholders marked «نمونه» and are NOT medical guidance.
  * Safe to run repeatedly (upserts by natural keys).
  */
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { tomanToRial } from '@tebyad/shared';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
@@ -106,6 +109,8 @@ export async function seed(databaseUrl: string) {
       }
     }
 
+    await seedCatalog(db);
+
     // --- a fake admin user (mobile is not a real number) ---
     const [admin] = await db
       .insert(s.users)
@@ -116,6 +121,87 @@ export async function seed(databaseUrl: string) {
   } finally {
     await pool.end();
   }
+}
+
+type SeedDb = ReturnType<typeof drizzle<typeof s>>;
+
+/**
+ * Sample catalog (DEC-069): for every kind one free product and one sold with a
+ * sale that ends in 7 days and one-year access. Everything is marked «(نمونه)»
+ * and is replaced with real content before launch. Upserts by slug.
+ */
+async function seedCatalog(db: SeedDb) {
+  const day = 86_400_000;
+  const saleEnds = new Date(Date.now() + 7 * day);
+  const product = async (v: {
+    kind: (typeof s.productKind.enumValues)[number];
+    slug: string;
+    title: string;
+    summary: string;
+    paid: boolean;
+    sortOrder: number;
+  }) => {
+    const values = {
+      kind: v.kind,
+      slug: v.slug,
+      title: v.title,
+      summary: v.summary,
+      description: '<p>این محصول نمونه برای آزمایش است و پیش از انتشار با محتوای واقعی جایگزین می‌شود.</p>',
+      accessMode: v.paid ? ('subscription_or_purchase' as const) : ('free' as const),
+      priceRial: v.paid ? tomanToRial(300_000) : null,
+      salePriceRial: v.paid ? tomanToRial(200_000) : null,
+      saleEndsAt: v.paid ? saleEnds : null,
+      accessDays: v.paid ? 365 : null,
+      isPublished: true,
+      sortOrder: v.sortOrder,
+      updatedAt: new Date(),
+    };
+    const [row] = await db.insert(s.products).values(values).onConflictDoUpdate({ target: s.products.slug, set: values }).returning({ id: s.products.id });
+    return row!.id;
+  };
+
+  for (const [i, paid] of [false, true].entries()) {
+    const tag = paid ? 'ویژه' : 'رایگان';
+    for (const kind of ['course', 'channel'] as const) {
+      const id = await product({
+        kind,
+        slug: `sample-${kind}-${paid ? 'paid' : 'free'}`,
+        title: `${kind === 'course' ? 'دوره' : 'کانال'} ${tag} (نمونه)`,
+        summary: 'ویدیوها پس از دریافت فایل‌های نمونه اضافه می‌شوند.',
+        paid,
+        sortOrder: i,
+      });
+      await db.insert(s.courses).values({ id }).onConflictDoNothing();
+    }
+
+    const book = await product({ kind: 'book', slug: `sample-book-${paid ? 'paid' : 'free'}`, title: `کتاب ${tag} (نمونه)`, summary: 'کتاب نمونه با لینک بیرونی.', paid, sortOrder: i });
+    const bookValues = { author: 'نویسنده نمونه', publisher: 'ناشر نمونه', pages: 120, fileKey: null, fileUrl: 'https://example.com/sample.pdf' };
+    await db.insert(s.books).values({ id: book, ...bookValues }).onConflictDoUpdate({ target: s.books.id, set: bookValues });
+
+    const podcast = await product({ kind: 'podcast', slug: `sample-podcast-${paid ? 'paid' : 'free'}`, title: `پادکست ${tag} (نمونه)`, summary: 'سه قسمت کوتاه بی‌صدا برای آزمایش پخش.', paid, sortOrder: i });
+    await db.insert(s.podcasts).values({ id: podcast, host: 'میزبان نمونه' }).onConflictDoNothing();
+    const audio = await sampleAudio(podcast);
+    const existing = await db.select({ id: s.podcastEpisodes.id }).from(s.podcastEpisodes).where(eq(s.podcastEpisodes.podcastId, podcast));
+    if (existing.length === 0) {
+      await db.insert(s.podcastEpisodes).values(
+        [1, 2, 3].map((n) => ({ podcastId: podcast, title: `قسمت ${n} (نمونه)`, durationSeconds: 2, audioKey: audio, isFreePreview: n === 1, sortOrder: n })),
+      );
+    }
+
+    // A sample deck shell (cards come from an Anki import).
+    const deck = await product({ kind: 'flashcard_deck', slug: `sample-deck-${paid ? 'paid' : 'free'}`, title: `فلش‌کارت ${tag} (نمونه)`, summary: 'کارت‌ها با ورود فایل Anki اضافه می‌شوند.', paid, sortOrder: 100 + i });
+    await db.insert(s.flashcardDecks).values({ id: deck, sourceFileName: 'seed' }).onConflictDoNothing();
+  }
+}
+
+/** Two seconds of silence stored like an admin upload; returns the storage key. */
+async function sampleAudio(productId: string): Promise<string> {
+  const data = await readFile(new URL('./seed-assets/silence-2s.mp3', import.meta.url));
+  const key = `products/${productId}/${createHash('sha256').update(data).digest('hex').slice(0, 32)}.mp3`;
+  const full = resolve(process.env.STORAGE_DIR ?? './data/storage', key);
+  await mkdir(dirname(full), { recursive: true });
+  await writeFile(full, data);
+  return key;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
