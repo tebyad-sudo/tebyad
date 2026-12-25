@@ -12,6 +12,18 @@ const envSchema = z.object({
   AUTH_PEPPER: z.string().min(32, 'AUTH_PEPPER must be at least 32 characters'),
   /** Comma separated list, first one is tried first: "console" or real adapters later. */
   SMS_PROVIDERS: z.string().default('console'),
+  /** Kavenegar (DEC-064): API key and the verify template (with %token). Secrets: server .env only. */
+  KAVENEGAR_API_KEY: z.string().optional().or(z.literal('').transform(() => undefined)),
+  KAVENEGAR_OTP_TEMPLATE: z.string().optional().or(z.literal('').transform(() => undefined)),
+  KAVENEGAR_SENDER: z.string().optional().or(z.literal('').transform(() => undefined)),
+  KAVENEGAR_BASE_URL: z.string().url().default('https://api.kavenegar.com'),
+  /** Melipayamak (DEC-064): panel user, password, approved OTP pattern id, line for service texts. */
+  MELIPAYAMAK_USERNAME: z.string().optional().or(z.literal('').transform(() => undefined)),
+  MELIPAYAMAK_PASSWORD: z.string().optional().or(z.literal('').transform(() => undefined)),
+  MELIPAYAMAK_OTP_BODY_ID: z.string().optional().or(z.literal('').transform(() => undefined)),
+  MELIPAYAMAK_FROM: z.string().optional().or(z.literal('').transform(() => undefined)),
+  MELIPAYAMAK_BASE_URL: z.string().url().default('https://rest.payamak-panel.com'),
+  SMS_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30_000).default(8000),
   OTP_TTL_SECONDS: z.coerce.number().int().positive().default(120),
   OTP_MAX_VERIFY_ATTEMPTS: z.coerce.number().int().positive().default(5),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().nonnegative().default(60),

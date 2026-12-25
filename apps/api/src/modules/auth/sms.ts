@@ -1,10 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { maskMobile } from '@tebyad/shared';
 import { ENV, type Env } from '../../config/env.js';
+import { KavenegarSms } from './sms-kavenegar.js';
+import { MelipayamakSms } from './sms-melipayamak.js';
 
 /**
  * Every SMS provider sits behind this interface (architecture rows 13-14).
- * Real Iranian providers are added as new classes; the provider is still open.
+ * Adapters: Kavenegar and Melipayamak (DEC-064); list them in SMS_PROVIDERS in
+ * the order to try, e.g. `kavenegar,melipayamak`.
  */
 export interface SmsProvider {
   readonly name: string;
@@ -35,6 +38,11 @@ export class ConsoleSmsProvider implements SmsProvider {
 
 export const SMS_PROVIDERS = Symbol('SMS_PROVIDERS');
 
+function required(v: string | undefined, name: string): string {
+  if (!v) throw new Error(`${name} is required for this SMS provider`);
+  return v;
+}
+
 export function createSmsProviders(env: Env): SmsProvider[] {
   return env.SMS_PROVIDERS.split(',')
     .map((n) => n.trim())
@@ -43,6 +51,23 @@ export function createSmsProviders(env: Env): SmsProvider[] {
       switch (name) {
         case 'console':
           return new ConsoleSmsProvider();
+        case 'kavenegar':
+          return new KavenegarSms({
+            apiKey: required(env.KAVENEGAR_API_KEY, 'KAVENEGAR_API_KEY'),
+            otpTemplate: required(env.KAVENEGAR_OTP_TEMPLATE, 'KAVENEGAR_OTP_TEMPLATE'),
+            sender: env.KAVENEGAR_SENDER,
+            baseUrl: env.KAVENEGAR_BASE_URL,
+            timeoutMs: env.SMS_TIMEOUT_MS,
+          });
+        case 'melipayamak':
+          return new MelipayamakSms({
+            username: required(env.MELIPAYAMAK_USERNAME, 'MELIPAYAMAK_USERNAME'),
+            password: required(env.MELIPAYAMAK_PASSWORD, 'MELIPAYAMAK_PASSWORD'),
+            otpBodyId: required(env.MELIPAYAMAK_OTP_BODY_ID, 'MELIPAYAMAK_OTP_BODY_ID'),
+            from: env.MELIPAYAMAK_FROM ?? '',
+            baseUrl: env.MELIPAYAMAK_BASE_URL,
+            timeoutMs: env.SMS_TIMEOUT_MS,
+          });
         default:
           throw new Error(`Unknown SMS provider "${name}"`);
       }
