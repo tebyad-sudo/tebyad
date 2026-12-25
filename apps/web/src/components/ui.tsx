@@ -40,8 +40,16 @@ export function ErrorText({ children }: { children: ReactNode }) {
   );
 }
 
+/** Skeleton loader (reference spec §7.1); the text stays for screen readers. */
 export function Loading() {
-  return <p className="text-muted">در حال بارگذاری…</p>;
+  return (
+    <div role="status" className="space-y-3">
+      <span className="sr-only">در حال بارگذاری…</span>
+      <div className="skeleton h-5 w-2/5" />
+      <div className="skeleton h-20" />
+      <div className="skeleton h-20" />
+    </div>
+  );
 }
 
 /** Standard error card: login link on 401, plans link on 402. */

@@ -9,6 +9,9 @@ import { ClientErrorReporter } from "@/components/error-reporter";
 import { OnboardingTour } from "@/components/onboarding-tour";
 import { UtmCapture } from "@/components/utm-capture";
 import { ConnectionBanner } from "@/components/connection-banner";
+import { SubscriptionPrompt } from "@/components/subscription-prompt";
+
+const THEME_SCRIPT = `try{var t=localStorage.getItem('tebyad-theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}`;
 
 export const metadata: Metadata = {
   title: { default: "طبیاد", template: "%s | طبیاد" },
@@ -17,14 +20,18 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f766e",
+  themeColor: "#0043c6",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="fa" dir="rtl" className="h-full antialiased">
+    <html lang="fa" dir="rtl" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        {/* Applies the saved light/dark choice before first paint (no flash). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col">
         <ConnectionBanner />
         <SiteHeader />
@@ -44,6 +51,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ClientErrorReporter />
         <UtmCapture />
         <OnboardingTour />
+        <SubscriptionPrompt />
       </body>
     </html>
   );

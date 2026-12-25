@@ -32,11 +32,20 @@ export const lessons = pgTable(
 /** کشوری / تألیفی are kept separate (DEC-030). */
 export const questionSource = pgEnum('question_source', ['national', 'authored']);
 
+/** Exam bank categories (reference spec §5.4). */
+export const examCategory = pgEnum('exam_category', ['residency', 'basic_sciences', 'pre_internship', 'clinical_competency', 'employment', 'other']);
+
 export const exams = pgTable('exams', {
   id: id(),
   title: text('title').notNull(),
   source: questionSource('source').notNull(),
+  /** دستیاری، علوم پایه، پره‌انترنی، صلاحیت بالینی، استخدامی، سایر. */
+  category: examCategory('category').notNull().default('other'),
   year: smallint('year'),
+  /** National exams: the exam's round («دوره ۵۳»); listed newest first. */
+  period: smallint('period'),
+  /** Authored exams: their topic («ریه، کلیه»), for grouping. */
+  topicLessonId: uuid('topic_lesson_id').references(() => lessons.id),
   /** DEC-033: example +3 per correct, wrong = -1/3 of this. */
   pointsPerQuestion: integer('points_per_question').notNull().default(3),
   /** Fixed pass mark (score > pass_score). Wins over pass_percent when set. */

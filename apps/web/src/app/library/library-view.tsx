@@ -7,7 +7,7 @@ import { ProductCard } from "@/components/product-card";
 import { ErrorText, Loading, SecondaryButton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { LIBRARY_TABS, type OwnedProduct, type ProductCard as Card, type ProductKind } from "@/lib/catalog";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { toApiError, useApi } from "@/lib/use-api";
 
 type Tab = ProductKind | "mine";
@@ -24,6 +24,8 @@ export function LibraryView() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">کتابخانه</h1>
+      <LibrarySearch />
+      <ContinueWatching />
       <div role="tablist" className="flex flex-wrap gap-2">
         {[...LIBRARY_TABS.map((t) => ({ key: t.kind as Tab, label: t.label })), { key: "mine" as Tab, label: "مال من" }].map((t) => (
           <button
@@ -38,6 +40,74 @@ export function LibraryView() {
         ))}
       </div>
       {tab === "mine" ? <Mine /> : <KindList key={tab} kind={tab} />}
+    </div>
+  );
+}
+
+/** In-section search over the library (reference spec §7.2). */
+function LibrarySearch() {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Card[] | null>(null);
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      api<Card[]>(`/section-search?section=library&q=${encodeURIComponent(term)}`).then(
+        (r) => !cancelled && setHits(r),
+        () => !cancelled && setHits([]),
+      );
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [q]);
+  const active = q.trim().length >= 2;
+  return (
+    <div className="space-y-3">
+      <label className="block space-y-1">
+        <span className="text-sm text-muted">جستجو در دوره‌ها، کانال‌ها، پادکست‌ها و کتاب‌ها</span>
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="w-full rounded-xl border border-border bg-surface px-3 py-2"
+          placeholder="نام دوره یا موضوع"
+        />
+      </label>
+      {active && hits && (
+        <div className="space-y-2">
+          {hits.length === 0 ? (
+            <p className="text-sm text-muted">نتیجه‌ای پیدا نشد.</p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {hits.map((p) => (
+                <ProductCard key={p.id} p={p} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** «آخرین دوره‌های در حال مشاهده» (reference spec §7.2); hidden for guests and when none. */
+function ContinueWatching() {
+  const desk = useApi<{ courses: { courseId: string; slug: string; title: string; videos: number; completed: number }[] }>("/me/desk");
+  const list = desk.data?.courses ?? [];
+  if (list.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <h2 className="font-bold">ادامه تماشا</h2>
+      <div className="flex flex-wrap gap-2">
+        {list.slice(0, 4).map((c) => (
+          <Link key={c.courseId} href={`/courses/${c.slug}`} className="rounded-xl border border-border px-3 py-2 text-sm">
+            {c.title} · {formatNumber(c.completed)}/{formatNumber(c.videos)}
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }

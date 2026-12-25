@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePersian } from "@tebyad/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -8,7 +9,16 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { toApiError, useApi } from "@/lib/use-api";
 import { Button, Card, ErrorCard, ErrorText, Input, Loading, Select } from "@/components/ui";
 
-interface Exam { id: string; title: string; source: "national" | "authored"; year: number | null; questionCount: number }
+type Category = "residency" | "basic_sciences" | "pre_internship" | "clinical_competency" | "employment" | "other";
+interface Exam { id: string; title: string; source: "national" | "authored"; category: Category; year: number | null; period: number | null; topic: string | null; questionCount: number }
+const CATEGORIES: { key: Category; label: string }[] = [
+  { key: "residency", label: "دستیاری" },
+  { key: "basic_sciences", label: "علوم پایه" },
+  { key: "pre_internship", label: "پره‌انترنی" },
+  { key: "clinical_competency", label: "صلاحیت بالینی" },
+  { key: "employment", label: "استخدامی" },
+  { key: "other", label: "سایر" },
+];
 interface Builder { lessons: { id: string; title: string }[]; years: number[] }
 interface AttemptRow { id: string; kind: string; examTitle: string | null; submittedAt: string | null; startedAt: string; score: number | null }
 
@@ -23,6 +33,8 @@ export function ExamsHome() {
   const [minutes, setMinutes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const [category, setCategory] = useState<Category>("residency");
 
   async function start(body: unknown) {
     setBusy(true);
@@ -47,33 +59,80 @@ export function ExamsHome() {
     });
   }
 
+  const needle = normalizePersian(q.trim());
+  const shown = (exams.data ?? []).filter(
+    (x) => (needle ? normalizePersian(`${x.title} ${x.year ?? ""} ${x.topic ?? ""}`).includes(needle) : x.category === category),
+  );
+  const national = shown.filter((x) => x.source === "national");
+  const authoredByTopic: Record<string, Exam[]> = {};
+  for (const x of shown.filter((e) => e.source === "authored")) (authoredByTopic[x.topic ?? "سایر مباحث"] ??= []).push(x);
+  const inProgress = attempts.data?.find((a) => a.submittedAt === null);
+  const card = (x: Exam) => (
+    <Card key={x.id} className="space-y-2">
+      <h3 className="font-bold">{x.title}</h3>
+      <p className="text-sm text-muted">
+        {x.source === "national" ? "کشوری" : "تألیفی"}
+        {x.period ? ` · دوره ${formatNumber(x.period)}` : ""}
+        {x.year ? ` · ${formatNumber(x.year)}` : ""} · {formatNumber(x.questionCount)} سؤال
+      </p>
+      <Button disabled={busy} onClick={() => void start({ kind: "exam", examId: x.id })}>
+        شروع
+      </Button>
+    </Card>
+  );
+
   if (exams.error) return <ErrorCard error={exams.error} />;
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold">بانک آزمون</h1>
       <ErrorText>{error}</ErrorText>
 
+      <Input label="جستجو در آزمون‌ها" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="نام آزمون، سال یا مبحث" />
+
+      {inProgress && (
+        <Card className="flex flex-wrap items-center gap-3">
+          <span className="text-sm">
+            آزمون نیمه‌تمام: <strong>{inProgress.examTitle ?? "آزمون ساخته‌شده"}</strong> · {formatDateTime(inProgress.startedAt)}
+          </span>
+          <Link href={`/exams/attempt/${inProgress.id}`} className="ms-auto text-brand">
+            ادامه آزمون
+          </Link>
+        </Card>
+      )}
+
       <section className="space-y-3">
-        <h2 className="font-bold">آزمون‌ها</h2>
+        <div role="tablist" aria-label="دسته آزمون" className="flex flex-wrap gap-2">
+          {CATEGORIES.filter((c) => c.key !== "other" || (exams.data ?? []).some((x) => x.category === "other")).map((c) => (
+            <button
+              key={c.key}
+              role="tab"
+              aria-selected={category === c.key}
+              onClick={() => setCategory(c.key)}
+              className={`rounded-full border px-3 py-1 text-sm ${category === c.key ? "border-brand bg-brand text-brand-contrast" : "border-border"}`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
         {!exams.data ? (
           <Loading />
-        ) : exams.data.length === 0 ? (
-          <p className="text-muted">هنوز آزمونی منتشر نشده است.</p>
+        ) : shown.length === 0 ? (
+          <p className="text-muted">{q ? "آزمونی با این عبارت پیدا نشد." : "هنوز آزمونی در این دسته منتشر نشده است."}</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {exams.data.map((x) => (
-              <Card key={x.id} className="space-y-2">
-                <h3 className="font-bold">{x.title}</h3>
-                <p className="text-sm text-muted">
-                  {x.source === "national" ? "کشوری" : "تألیفی"}
-                  {x.year ? ` · ${formatNumber(x.year)}` : ""} · {formatNumber(x.questionCount)} سؤال
-                </p>
-                <Button disabled={busy} onClick={() => void start({ kind: "exam", examId: x.id })}>
-                  شروع
-                </Button>
-              </Card>
+          <>
+            {national.length > 0 && (
+              <div className="space-y-2">
+                <h2 className="font-bold">آزمون‌های کشوری</h2>
+                <div className="grid gap-3 sm:grid-cols-2">{national.map(card)}</div>
+              </div>
+            )}
+            {Object.entries(authoredByTopic).map(([topic, list]) => (
+              <div key={topic} className="space-y-2">
+                <h2 className="font-bold">آزمون‌های تألیفی · {topic}</h2>
+                <div className="grid gap-3 sm:grid-cols-2">{list.map(card)}</div>
+              </div>
             ))}
-          </div>
+          </>
         )}
       </section>
 

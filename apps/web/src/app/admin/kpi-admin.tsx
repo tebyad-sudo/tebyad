@@ -6,9 +6,11 @@ import { useApi } from "@/lib/use-api";
 import { Card, ErrorCard, Input, Loading } from "@/components/ui";
 
 interface Kpi { key: string; label: string; value: number | null; unit?: "rial" | "percent" | "hours" | "count" }
-type Sections = Partial<Record<"finance" | "marketing" | "product" | "support" | "tech", Kpi[]>>;
+type SectionKey = "finance" | "marketing" | "product" | "support" | "tech" | "ops";
+type Sections = Partial<Record<SectionKey, Kpi[]>>;
+interface Breakdown { key: string; label: string; columns: string[]; rows: (string | number | null)[][] }
 
-const TITLES: Record<string, string> = { finance: "مالی و درآمدی", marketing: "بازاریابی و تبلیغات", product: "محصول و محتوا", support: "پشتیبانی", tech: "فنی و پایداری" };
+const TITLES: Record<string, string> = { finance: "مالی و درآمدی", marketing: "بازاریابی و تبلیغات", product: "محصول و محتوا", support: "پشتیبانی", tech: "فنی و پایداری", ops: "عملیات ادمین و امنیت" };
 const RANGES = [
   { days: 1, label: "امروز" },
   { days: 30, label: "۳۰ روز" },
@@ -28,7 +30,7 @@ export function KpiAdmin() {
   const [days, setDays] = useState(30);
   const [custom, setCustom] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const query = custom.from && custom.to ? `from=${custom.from}&to=${custom.to}` : `days=${days}`;
-  const d = useApi<{ sections: Sections }>(`/admin/kpis?${query}`);
+  const d = useApi<{ sections: Sections; breakdowns?: Partial<Record<SectionKey, Breakdown[]>> }>(`/admin/kpis?${query}`);
   return (
     <div className="space-y-4">
       <Card className="flex flex-wrap items-end gap-3">
@@ -67,6 +69,37 @@ export function KpiAdmin() {
                 </div>
               ))}
             </dl>
+            {(d.data!.breakdowns?.[s as SectionKey] ?? [])
+              .filter((b) => b.rows.length > 0)
+              .map((b) => (
+                <details key={b.key} className="rounded-xl border border-border p-3">
+                  <summary className="cursor-pointer text-sm font-bold">{b.label}</summary>
+                  <div className="mt-2 overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr>
+                          {b.columns.map((c) => (
+                            <th key={c} className="p-1 text-start text-muted">
+                              {c}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {b.rows.map((r, i) => (
+                          <tr key={i} className="border-t border-border">
+                            {r.map((v, j) => (
+                              <td key={j} className="p-1 tabular-nums">
+                                {typeof v === "number" ? formatNumber(v) : (v ?? "—")}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              ))}
           </Card>
         ))}
     </div>

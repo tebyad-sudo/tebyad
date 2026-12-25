@@ -17,8 +17,8 @@ import { UsersAdmin } from "./users-admin";
 
 const SECTIONS = [
   { key: "kpi", label: "داشبورد", role: ["finance_admin", "ads_admin", "content_admin", "support_agent", "tech_admin"] },
-  { key: "catalog", label: "محصولات", role: ["content_admin", "finance_admin"] },
-  { key: "content", label: "محتوا", role: "content_admin" },
+  { key: "catalog", label: "محصولات", role: ["content_admin", "tech_admin", "finance_admin"] },
+  { key: "content", label: "محتوا", role: ["content_admin", "tech_admin"] },
   { key: "marketing", label: "مارکتینگ", role: ["ads_admin", "finance_admin"] },
   { key: "finance", label: "مالی", role: "finance_admin" },
   { key: "support", label: "پشتیبانی", role: "support_agent" },

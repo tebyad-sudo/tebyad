@@ -25,6 +25,8 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { SupportModule } from './modules/support/support.module.js';
 import { KpiModule } from './modules/kpi/kpi.module.js';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
+import { DeskModule } from './modules/desk/desk.module.js';
+import { ChangeMobileModule } from './modules/account/change-mobile.module.js';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { LegacyModule } from './modules/legacy/legacy-media.controller.js';
@@ -70,6 +72,8 @@ import { WalletModule } from './modules/wallet/wallet.module.js';
     SupportModule,
     KpiModule,
     LoyaltyModule,
+    DeskModule,
+    ChangeMobileModule,
     MaintenanceModule,
     AdminModule,
     AssistantModule,

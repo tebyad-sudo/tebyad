@@ -10,6 +10,7 @@ import { manualFinancialEntries } from '../../db/schema/index.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type AuthContext, CurrentAuth } from '../auth/auth.guard.js';
 import { type AdminRole, Roles } from '../auth/roles.js';
+import { type Breakdown, financeExtra, lifetimeValue, ltvCac, opsSection, productExtra, supportExtra } from './kpi-extra.js';
 
 /**
  * Management dashboard (reference spec §8.2). Each section is shown only to the
@@ -17,7 +18,7 @@ import { type AdminRole, Roles } from '../auth/roles.js';
  * data. Figures come from live tables; DAU/MAU use session activity, so they
  * describe "now" (last 24 h / 30 days) and do not follow the date range.
  */
-export type KpiSection = 'finance' | 'marketing' | 'product' | 'support' | 'tech';
+export type KpiSection = 'finance' | 'marketing' | 'product' | 'support' | 'tech' | 'ops';
 export interface Kpi {
   key: string;
   label: string;
@@ -31,6 +32,7 @@ const SECTION_ROLES: Record<KpiSection, AdminRole[]> = {
   product: ['content_admin'],
   support: ['support_agent'],
   tech: ['tech_admin'],
+  ops: ['tech_admin'],
 };
 
 const rangeSchema = z.object({
@@ -54,15 +56,24 @@ export class KpiService {
   async dashboard(roles: string[], from: Date, to: Date) {
     const sections = this.sectionsFor(roles);
     const out: Partial<Record<KpiSection, Kpi[]>> = {};
+    const breakdowns: Partial<Record<KpiSection, Breakdown[]>> = {};
+    const withExtra = async (base: Kpi[], extra: { kpis: Kpi[]; breakdowns: Breakdown[] }, s: KpiSection) => {
+      breakdowns[s] = extra.breakdowns;
+      return [...base, ...extra.kpis];
+    };
     const compute: Record<KpiSection, () => Promise<Kpi[]>> = {
-      finance: () => this.finance(from, to),
-      marketing: () => this.marketing(from, to),
-      product: () => this.product(from, to),
-      support: () => this.support(from, to),
+      finance: async () => withExtra(await this.finance(from, to), await financeExtra(this.db, from, to), 'finance'),
+      marketing: async () => {
+        const list = await this.marketing(from, to);
+        return [...list, ltvCac(await lifetimeValue(this.db), list.find((k) => k.key === 'cac')?.value ?? null)];
+      },
+      product: async () => withExtra(await this.product(from, to), await productExtra(this.db, from, to), 'product'),
+      support: async () => [...(await this.support(from, to)), ...(await supportExtra(this.db, from, to))],
       tech: () => this.tech(from, to),
+      ops: async () => withExtra([], await opsSection(this.db, from, to), 'ops'),
     };
     for (const s of sections) out[s] = await compute[s]();
-    return { from, to, sections: out };
+    return { from, to, sections: out, breakdowns };
   }
 
   private async one<T extends Record<string, unknown>>(q: ReturnType<typeof sql>): Promise<T> {
@@ -237,7 +248,7 @@ export class KpiService {
   }
 }
 
-const SECTION_TITLES: Record<KpiSection, string> = { finance: 'مالی و درآمدی', marketing: 'بازاریابی و تبلیغات', product: 'محصول و محتوا', support: 'پشتیبانی', tech: 'فنی و پایداری' };
+const SECTION_TITLES: Record<KpiSection, string> = { finance: 'مالی و درآمدی', marketing: 'بازاریابی و تبلیغات', product: 'محصول و محتوا', support: 'پشتیبانی', tech: 'فنی و پایداری', ops: 'عملیات ادمین و امنیت' };
 
 /** CSV with a BOM so Excel opens Persian text correctly. */
 export function kpiCsv(sections: Partial<Record<KpiSection, Kpi[]>>): string {
