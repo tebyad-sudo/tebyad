@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Profile } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { Card, ErrorCard, Loading } from "@/components/ui";
+import { CatalogAdmin } from "./catalog/catalog-admin";
 import { ContentAdmin } from "./content-admin";
 import { FinanceAdmin } from "./finance-admin";
 import { SupportAdmin } from "./support-admin";
@@ -13,6 +14,7 @@ import { SettingsAdmin } from "./settings-admin";
 import { UsersAdmin } from "./users-admin";
 
 const SECTIONS = [
+  { key: "catalog", label: "محصولات", role: ["content_admin", "finance_admin"] },
   { key: "content", label: "محتوا", role: "content_admin" },
   { key: "finance", label: "مالی", role: "finance_admin" },
   { key: "support", label: "پشتیبانی", role: "support_agent" },
@@ -58,6 +60,7 @@ export function AdminPanel() {
             </button>
           ))}
         </div>
+        {current === "catalog" && <CatalogAdmin />}
         {current === "content" && <ContentAdmin />}
         {current === "finance" && <FinanceAdmin />}
         {current === "support" && <SupportAdmin />}
