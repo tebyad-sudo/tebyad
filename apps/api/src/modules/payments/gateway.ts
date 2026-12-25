@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { ENV, type Env } from '../../config/env.js';
 
 /**
- * Payment gateway behind an interface (DEC-050: Iranian gateway, provider not
- * chosen yet). A real adapter (Zarinpal, IDPay, Sep, …) implements these two
- * calls; nothing else in the app knows which provider is used.
+ * Payment gateway behind an interface (DEC-050). The chosen provider is Zarinpal
+ * (DEC-063, `zarinpal.ts`); another adapter only implements these two calls and
+ * nothing else in the app knows which provider is used.
  *
  * Flow: request() → user is redirected to `redirectUrl` → gateway redirects the
  * browser back to our callback with its own query params → verify() asks the
@@ -43,14 +42,3 @@ export class FakeGateway extends PaymentGateway {
     return { ok: true as const, refId: `REF-${input.authority.slice(5, 13)}`, raw: { amountRial: input.amountRial.toString() } };
   }
 }
-
-export const gatewayProvider = {
-  provide: PaymentGateway,
-  inject: [ENV],
-  useFactory: (env: Env): PaymentGateway => {
-    switch (env.PAYMENT_GATEWAY) {
-      case 'fake':
-        return new FakeGateway();
-    }
-  },
-};

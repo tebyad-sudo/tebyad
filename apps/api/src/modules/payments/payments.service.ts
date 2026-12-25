@@ -160,6 +160,18 @@ export class PaymentsService {
       .where(and(eq(payments.gateway, this.gateway.name), eq(payments.gatewayAuthority, authority)));
     if (!found) return null;
 
+    try {
+      await this.settle(found.id, authority, query);
+    } catch (e) {
+      // Gateway unreachable or slow: the payment stays pending; the result page polls and
+      // the reconcile job (or the user's next refresh) verifies it again.
+      this.log.warn(`callback verify failed for payment ${found.id}: ${String(e)}`);
+    }
+    return found.id;
+  }
+
+  private async settle(paymentId: string, authority: string, query: Record<string, string>) {
+    const found = { id: paymentId };
     await this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT 1 FROM ${payments} WHERE ${payments.id} = ${found.id} FOR UPDATE`);
       const [p] = await tx.select().from(payments).where(eq(payments.id, found.id));
@@ -208,7 +220,6 @@ export class PaymentsService {
       }
       await this.markPaid(tx, p, result.refId, result.raw);
     });
-    return found.id;
   }
 
   async getOwn(userId: string, paymentId: string) {

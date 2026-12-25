@@ -1,14 +1,16 @@
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../src/db/database.module.js';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import request, { type Response } from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { ConsoleSmsProvider } from '../src/modules/auth/sms.js';
 
-export async function createTestApp(): Promise<INestApplication> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+/** `configure` can override providers, e.g. point an external-service adapter at a fake server. */
+export async function createTestApp(configure?: (b: TestingModuleBuilder) => TestingModuleBuilder): Promise<INestApplication> {
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  const moduleRef = await (configure ? configure(builder) : builder).compile();
   const app = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();

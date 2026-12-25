@@ -62,7 +62,18 @@ const envSchema = z.object({
   /** Root folder of LocalDiskStorage (uploaded media, flashcard images, certificates). */
   STORAGE_DIR: z.string().default('./data/storage'),
   /** Payment gateway adapter (DEC-050, provider still open). "fake" is refused in production. */
-  PAYMENT_GATEWAY: z.enum(['fake']).default('fake'),
+  PAYMENT_GATEWAY: z.enum(['fake', 'zarinpal']).default('fake'),
+  /** Zarinpal merchant id (36 chars), from the Zarinpal panel (DEC-063). Required when PAYMENT_GATEWAY=zarinpal in production. */
+  ZARINPAL_MERCHANT_ID: z.string().optional().or(z.literal('').transform(() => undefined)),
+  /** true = sandbox.zarinpal.com (no real money). */
+  ZARINPAL_SANDBOX: z
+    .enum(['true', 'false', ''])
+    .default('false')
+    .transform((v) => v === 'true'),
+  /** Overrides for tests or a proxy; normally empty. */
+  ZARINPAL_API_BASE: z.string().url().optional().or(z.literal('').transform(() => undefined)),
+  ZARINPAL_PAY_BASE: z.string().url().optional().or(z.literal('').transform(() => undefined)),
+  PAYMENT_GATEWAY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
   /** Unpaid gateway payments are cancelled after this many minutes (releases discount uses). */
   PAYMENT_PENDING_TTL_MINUTES: z.coerce.number().int().positive().default(30),
   WALLET_TOPUP_MIN_RIAL: z.coerce.bigint().positive().default(100_000n),
@@ -113,6 +124,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.SMS_PROVIDERS.split(',').includes('console')) {
     throw new Error('SMS_PROVIDERS must not include "console" in production');
+  }
+  if (parsed.data.PAYMENT_GATEWAY === 'zarinpal' && parsed.data.NODE_ENV === 'production' && !parsed.data.ZARINPAL_MERCHANT_ID) {
+    throw new Error('ZARINPAL_MERCHANT_ID is required when PAYMENT_GATEWAY=zarinpal');
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.PAYMENT_GATEWAY === 'fake') {
     throw new Error('PAYMENT_GATEWAY must not be "fake" in production');
